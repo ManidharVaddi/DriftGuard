@@ -1,0 +1,27 @@
+[project]
+name = "DriftGuard"
+version = "0.1.0"
+description = "Production-inspired MLOps Drift Detection Platform"
+requires-python = ">=3.9"
+dependencies = [
+    "pandas",
+    "numpy",
+    "scikit-learn",
+    "xgboost",
+    "lightgbm",
+    "mlflow",
+    "evidently",
+    "shap",
+    "streamlit",
+    "plotly",
+    "pyyaml",
+    "joblib",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["DriftGuard*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

@@ -1,0 +1,12 @@
+pandas
+numpy
+scikit-learn
+xgboost
+lightgbm
+mlflow
+evidently
+shap
+streamlit
+plotly
+pyyaml
+joblib
