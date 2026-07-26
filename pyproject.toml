@@ -16,11 +16,12 @@ dependencies = [
     "plotly",
     "pyyaml",
     "joblib",
+    "pydantic-settings",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["DriftGuard*"]
+include = ["driftguard*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
