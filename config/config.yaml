@@ -10,7 +10,7 @@ paths:
   mlruns: "mlruns"
 
 mlflow:
-  tracking_uri: "http://127.0.0.1:5000"  # We'll start UI later
+  tracking_uri: "sqlite:///mlflow.db"
   experiment_name: "driftguard_experiments"
 
 drift:
