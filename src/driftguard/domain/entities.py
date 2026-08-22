@@ -24,3 +24,14 @@ class Dataset:
     n_rows: Optional[int] = None
     n_features: Optional[int] = None
     loaded_at: Optional[datetime] = None
+
+
+@dataclass(frozen=True)
+class DriftReport:
+    """Structured result of a drift detection run."""
+    drift_detected: bool
+    drift_score: float                  # overall score (0–1 style)
+    n_features_drifted: int
+    feature_drift_scores: dict          # feature → score
+    report_path: str | None = None      # optional path to HTML/JSON report
+    summary: str = ""
