@@ -1,0 +1,50 @@
+"""Simple file-based store for monitoring history."""
+
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List
+
+logger = logging.getLogger(__name__)
+
+
+class MonitoringStore:
+    """Persists monitoring records as JSON lines (one record per line)."""
+
+    def __init__(self, storage_dir: str = "data/monitoring") -> None:
+        self.storage_dir = Path(storage_dir)
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.history_file = self.storage_dir / "drift_history.jsonl"
+
+    def append(self, record: Dict[str, Any]) -> None:
+        """Append one monitoring record."""
+        record = dict(record)  # shallow copy
+        record["recorded_at"] = datetime.utcnow().isoformat() + "Z"
+
+        with open(self.history_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+
+        logger.info("Monitoring record appended | drift_detected=%s | score=%.3f",
+                    record.get("drift_detected"), record.get("drift_score", 0.0))
+
+    def get_history(self, limit: int = 50) -> List[Dict[str, Any]]:
+        """Return the most recent records (newest first)."""
+        if not self.history_file.exists():
+            return []
+
+        records = []
+        with open(self.history_file, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    records.append(json.loads(line))
+
+        # Newest first
+        records.reverse()
+        return records[:limit]
+
+    def get_latest(self) -> Dict[str, Any] | None:
+        """Return the single most recent record or None."""
+        history = self.get_history(limit=1)
+        return history[0] if history else None
