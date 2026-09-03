@@ -2,7 +2,7 @@
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime,timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -20,7 +20,7 @@ class MonitoringStore:
     def append(self, record: Dict[str, Any]) -> None:
         """Append one monitoring record."""
         record = dict(record)  # shallow copy
-        record["recorded_at"] = datetime.utcnow().isoformat() + "Z"
+        record["recorded_at"] = datetime.now(timezone.utc).isoformat(),
 
         with open(self.history_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")

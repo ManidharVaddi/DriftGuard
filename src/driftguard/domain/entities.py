@@ -35,3 +35,17 @@ class DriftReport:
     feature_drift_scores: dict          # feature → score
     report_path: str | None = None      # optional path to HTML/JSON report
     summary: str = ""
+
+
+@dataclass(frozen=True)
+class Alert:
+    """Represents a raised alert."""
+    alert_id: str
+    severity: str          # "info", "warning", "critical"
+    title: str
+    message: str
+    drift_score: float
+    created_at: str
+    acknowledged: bool = False
+
+    
