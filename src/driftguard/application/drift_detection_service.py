@@ -32,10 +32,15 @@ class DriftDetectionService:
     self,
     reference: pd.DataFrame,
     current: pd.DataFrame,
-    target_column: str = "target",
+    target_column: str | None = None,
     generate_report: bool = True,
     report_output_dir: str = "reports",
 ) -> DriftReport:
+
+         if target_column is None:
+            from driftguard.config.settings import settings
+            target_column = settings.data.target_column
+    
          if reference.empty or current.empty:
              raise ValueError("Reference and current DataFrames must not be empty")
 

@@ -69,7 +69,13 @@ class PipelineService:
 
             # 2. Create current (production) data
             if features_to_shift is None:
-                features_to_shift = ["age", "income", "score"]
+                from driftguard.config.settings import settings
+                target_col = settings.data.target_column
+                features_to_shift = [
+                    col for col in reference.select_dtypes(include="number").columns
+                    if col != target_col
+                ]
+                logger.info("Auto-selected features to shift: %s", features_to_shift)
 
             current = self.simulator.create_production_batch(
                 reference,

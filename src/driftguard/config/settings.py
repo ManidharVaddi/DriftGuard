@@ -1,9 +1,11 @@
 """Configuration settings using Pydantic for type safety and validation."""
+
 from pathlib import Path
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import yaml
-from typing import Any
 
 
 class AppConfig(BaseModel):
@@ -20,13 +22,18 @@ class PathsConfig(BaseModel):
 
 
 class MLflowConfig(BaseModel):
-    tracking_uri: str = "http://127.0.0.1:5000"
+    tracking_uri: str = "sqlite:///mlflow.db"
     experiment_name: str = "driftguard_experiments"
 
 
 class DriftConfig(BaseModel):
     threshold: float = Field(0.15, ge=0.0, le=1.0)
-    reference_dataset: str = "data/reference/reference.csv"
+
+
+class DataConfig(BaseModel):
+    dataset_path: str = "data/reference/reference.csv"
+    target_column: str = "target"
+    exclude_columns: List[str] = Field(default_factory=list)
 
 
 class Settings(BaseSettings):
@@ -34,24 +41,23 @@ class Settings(BaseSettings):
     paths: PathsConfig = Field(default_factory=PathsConfig)
     mlflow: MLflowConfig = Field(default_factory=MLflowConfig)
     drift: DriftConfig = Field(default_factory=DriftConfig)
-    
+    data: DataConfig = Field(default_factory=DataConfig)
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_ignore_empty=True,
-        extra="ignore"
+        extra="ignore",
     )
 
     @classmethod
     def from_yaml(cls, config_path: str = "config/config.yaml") -> "Settings":
-        """Load settings from YAML file."""
         config_path = Path(config_path)
         if not config_path.exists():
             raise FileNotFoundError(f"Config file not found: {config_path}")
-        
+
         with open(config_path, "r", encoding="utf-8") as f:
             yaml_config = yaml.safe_load(f) or {}
-        
-        # Convert nested dict to Settings
+
         return cls.model_validate(yaml_config)
 
 

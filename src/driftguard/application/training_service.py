@@ -60,38 +60,30 @@ class TrainingService:
                 "Choose from 'random_forest', 'xgboost', 'lightgbm'."
             )
 
+
     def train(
-        self,
-        df: pd.DataFrame,
-        target_column: str = "target",
-    ) -> Tuple[Any, Dict[str, float]]:
-        """Train a model and return it together with evaluation metrics.
-
-        Args:
-            df: Feature-engineered DataFrame that contains the target column.
-            target_column: Name of the target column.
-
-        Returns:
-            Tuple of (trained_model, metrics_dict)
+    self,
+    df: pd.DataFrame,
+    target_column: str | None = None,          # changed: now optional
+         ) -> Tuple[Any, Dict[str, float]]:
         """
+        Train a model and return it together with evaluation metrics.
+        """
+    # added: if user does not pass target_column, take it from config
+        if target_column is None:
+            from driftguard.config.settings import settings
+            target_column = settings.data.target_column
+
         if target_column not in df.columns:
             raise ValueError(f"Target column '{target_column}' not found in DataFrame")
 
         X = df.drop(columns=[target_column])
         y = df[target_column]
 
-        # Handle categorical features created in feature engineering (simple approach)
+        # rest of the method stays the same...
         X = pd.get_dummies(X, drop_first=True)
 
-
-        # Decide whether we can safely use stratification
         use_stratify = y.nunique() > 1 and len(y) >= y.nunique() * 2
-
-        if not use_stratify:
-            logger.warning(
-                "Stratification disabled – dataset too small "
-                "(rows=%d, classes=%d)", len(y), y.nunique()
-            )
 
         X_train, X_test, y_train, y_test = train_test_split(
             X,
@@ -100,7 +92,6 @@ class TrainingService:
             random_state=self.random_state,
             stratify=y if use_stratify else None,
         )
-        
 
         model = self._get_model()
         logger.info("Training %s model...", self.model_type)
@@ -122,6 +113,7 @@ class TrainingService:
             metrics["accuracy"],
             metrics["f1_score"],
         )
-        logger.debug("\n%s", classification_report(y_test, y_pred))
 
         return model, metrics
+
+        

@@ -15,8 +15,14 @@ mlflow:
 
 drift:
   threshold: 0.15          # Example drift score threshold
-  reference_dataset: "data/reference/reference.csv"
+  
 
 monitoring:
   alert_email: "your.email@example.com"  # Simulated for now
   log_level: "INFO"
+
+
+data:
+  dataset_path: "data/reference/reference.csv"   # path to the main dataset
+  target_column: "target"                        # <-- user specifies this
+  exclude_columns: []                            # optional columns to drop

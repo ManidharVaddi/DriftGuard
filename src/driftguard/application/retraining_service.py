@@ -45,7 +45,7 @@ class RetrainingService:
         self,
         current_data: pd.DataFrame,
         report: DriftReport,
-        target_column: str = "target",
+        target_column: str | None = None,
     ) -> RetrainResult:
         """
         Retrain a model on the current data if drift is significant.
@@ -58,6 +58,11 @@ class RetrainingService:
         Returns:
             RetrainResult with details of what happened.
         """
+
+        if target_column is None:
+            from driftguard.config.settings import settings
+            target_column = settings.data.target_column
+
         if not self.should_retrain(report):
             msg = (
                 f"No retraining needed | drift_score={report.drift_score:.3f} "
