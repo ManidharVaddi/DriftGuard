@@ -15,7 +15,6 @@ from driftguard.application.drift_detection_service import DriftDetectionService
 from driftguard.application.monitoring_service import MonitoringService
 from driftguard.application.alert_service import AlertService
 from driftguard.domain.entities import DriftReport, Alert
-from driftguard.domain.schemas import REFERENCE_SCHEMA
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +59,26 @@ class PipelineService:
         try:
             logger.info("=== DriftGuard Pipeline Started ===")
 
-            # 1. Load & prepare reference data
+                    # 1. Load & prepare reference data
             _, raw_df = self.data_service.load_reference_data()
-            self.validator.validate(raw_df, REFERENCE_SCHEMA)
+
+            # changed: basic validation only
+            # we check that the target column from config exists
+            # instead of forcing the old hard-coded REFERENCE_SCHEMA
+            from driftguard.config.settings import settings
+            target_col = settings.data.target_column
+
+            if target_col not in raw_df.columns:
+                raise ValueError(
+                    f"Target column '{target_col}' not found in the dataset. "
+                    f"Available columns: {list(raw_df.columns)}"
+                )
+
+            if raw_df.empty:
+                raise ValueError("Dataset is empty")
+
+            logger.info("Basic validation passed | target='%s' | columns=%s", target_col, list(raw_df.columns))
+
             cleaned = self.cleaner.clean(raw_df)
             reference = self.fe_service.transform(cleaned)
             logger.info("Reference data prepared | shape=%s", reference.shape)

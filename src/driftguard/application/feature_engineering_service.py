@@ -19,13 +19,12 @@ class FeatureEngineeringService:
         self.feature_names_: List[str] = []
 
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Create new features and return a new DataFrame.
+        """
+        Basic feature preparation.
 
-        Args:
-            df: Cleaned DataFrame (must contain the expected raw columns).
-
-        Returns:
-            DataFrame with original columns + engineered features.
+        changed: removed all hard-coded feature logic (age, income, score).
+        now this service works with any dataset.
+        it only prepares the data and records feature names.
         """
         if df.empty:
             logger.warning("Received empty DataFrame for feature engineering")
@@ -33,35 +32,17 @@ class FeatureEngineeringService:
 
         result = df.copy()
 
-        # Example engineered features (simple and explainable)
-        # 1. Income per age (proxy for earning power)
-        if "income" in result.columns and "age" in result.columns:
-            result["income_per_age"] = result["income"] / result["age"].clip(lower=1)
+        # get target column from config
+        from driftguard.config.settings import settings
+        target_col = settings.data.target_column
 
-        # 2. Score binning (low / medium / high)
-        if "score" in result.columns:
-            result["score_bin"] = pd.cut(
-                result["score"],
-                bins=[-float("inf"), 0.5, 0.8, float("inf")],
-                labels=["low", "medium", "high"]
-            ).astype(str)
-
-        # 3. Age group
-        if "age" in result.columns:
-            result["age_group"] = pd.cut(
-                result["age"],
-                bins=[0, 25, 40, 60, 100],
-                labels=["young", "adult", "middle", "senior"]
-            ).astype(str)
-
-        # Record the final feature columns (excluding target if present)
+        # just record which columns are features (everything except target)
         self.feature_names_ = [
-            col for col in result.columns if col != "target"
+            col for col in result.columns if col != target_col
         ]
 
         logger.info(
-            "Feature engineering complete | original_cols=%d | final_cols=%d | features=%s",
-            df.shape[1],
+            "Feature engineering complete (generic mode) | columns=%d | features=%s",
             result.shape[1],
             self.feature_names_
         )

@@ -1,28 +1,21 @@
 app:
-  name: "DriftGuard"
-  version: "0.1.0"
-  environment: "development"
-
+  name: DriftGuard
+  version: 0.1.0
+  environment: development
 paths:
-  data_raw: "data/raw"
-  data_processed: "data/processed"
-  models: "models"
-  mlruns: "mlruns"
-
+  data_raw: data/raw
+  data_processed: data/processed
+  models: models
+  mlruns: mlruns
 mlflow:
-  tracking_uri: "sqlite:///mlflow.db"
-  experiment_name: "driftguard_experiments"
-
+  tracking_uri: sqlite:///mlflow.db
+  experiment_name: driftguard_experiments
 drift:
-  threshold: 0.15          # Example drift score threshold
-  
-
+  threshold: 0.15
 monitoring:
-  alert_email: "your.email@example.com"  # Simulated for now
-  log_level: "INFO"
-
-
+  alert_email: your.email@example.com
+  log_level: INFO
 data:
-  dataset_path: "data/reference/reference.csv"   # path to the main dataset
-  target_column: "target"                        # <-- user specifies this
-  exclude_columns: []                            # optional columns to drop
+  dataset_path: data/reference/referencecsv
+  target_column: target
+  exclude_columns: []
