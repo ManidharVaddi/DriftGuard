@@ -5,6 +5,8 @@ from datetime import datetime
 import logging
 from typing import Tuple
 
+from datetime import datetime,timezone
+
 import pandas as pd
 
 from driftguard.domain.entities import Dataset
@@ -53,7 +55,7 @@ class DataLoader:
             path=str(full_path),
             n_rows=len(df),
             n_features=df.shape[1],
-            loaded_at=datetime.utcnow(),
+            loaded_at=datetime.now(timezone.utc),
         )
 
         logger.info(

@@ -7,7 +7,6 @@ from typing import Any, Dict, Optional
 import pandas as pd
 
 from driftguard.application.data_service import DataService
-from driftguard.application.validation_service import ValidationService
 from driftguard.application.cleaning_service import CleaningService
 from driftguard.application.feature_engineering_service import FeatureEngineeringService
 from driftguard.application.drift_simulation_service import DriftSimulationService
@@ -35,7 +34,6 @@ class PipelineService:
 
     def __init__(self) -> None:
         self.data_service = DataService()
-        self.validator = ValidationService()
         self.cleaner = CleaningService()
         self.fe_service = FeatureEngineeringService()
         self.simulator = DriftSimulationService(random_state=42)
@@ -65,13 +63,15 @@ class PipelineService:
             # changed: basic validation only
             # we check that the target column from config exists
             # instead of forcing the old hard-coded REFERENCE_SCHEMA
-            from driftguard.config.settings import settings
-            target_col = settings.data.target_column
+                    # get target column fresh from config
+            from driftguard.application.data_service import DataService
+            target_col = DataService().get_target_column()
 
             if target_col not in raw_df.columns:
                 raise ValueError(
-                    f"Target column '{target_col}' not found in the dataset. "
-                    f"Available columns: {list(raw_df.columns)}"
+                    f"Target column '{target_col}' not found in the dataset.\n"
+                    f"Available columns: {list(raw_df.columns)}\n"
+                    f"Please check the Target Column in the dashboard and click Apply."
                 )
 
             if raw_df.empty:

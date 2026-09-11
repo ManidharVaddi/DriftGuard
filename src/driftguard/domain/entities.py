@@ -6,6 +6,7 @@ These are pure Python objects with no external dependencies.
 from dataclasses import dataclass
 from typing import Optional
 from datetime import datetime
+from enum import Enum
 
 
 @dataclass(frozen=True)
@@ -37,15 +38,22 @@ class DriftReport:
     summary: str = ""
 
 
+
+class AlertSeverity(str, Enum):
+    INFO = "info"
+    WARNING = "warning"
+    CRITICAL = "critical"
 @dataclass(frozen=True)
 class Alert:
     """Represents a raised alert."""
     alert_id: str
-    severity: str          # "info", "warning", "critical"
+    severity: AlertSeverity
     title: str
     message: str
     drift_score: float
     created_at: str
     acknowledged: bool = False
+
+
 
     

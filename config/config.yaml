@@ -12,10 +12,13 @@ mlflow:
   experiment_name: driftguard_experiments
 drift:
   threshold: 0.15
+  warning_threshold: 0.3
+  critical_threshold: 0.5
+  critical_features_drifted: 5
 monitoring:
   alert_email: your.email@example.com
   log_level: INFO
 data:
-  dataset_path: data/reference/referencecsv
+  dataset_path: data/reference/reference.csv
   target_column: target
   exclude_columns: []

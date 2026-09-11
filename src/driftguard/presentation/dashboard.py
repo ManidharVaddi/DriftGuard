@@ -8,10 +8,16 @@ import yaml
 from driftguard.application.monitoring_service import MonitoringService
 from driftguard.application.alert_service import AlertService
 from driftguard.application.pipeline_service import PipelineService
+from driftguard.application.retraining_service import RetrainingService
+from driftguard.application.data_service import DataService
+from driftguard.application.cleaning_service import CleaningService
+from driftguard.application.feature_engineering_service import FeatureEngineeringService
+from driftguard.application.drift_simulation_service import DriftSimulationService
+from driftguard.config.settings import Settings
+import driftguard.config.settings as settings_module
 
 
 def load_current_config():
-    """Always read the latest values directly from config.yaml"""
     config_file = Path("config/config.yaml")
     with open(config_file, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f) or {}
@@ -26,7 +32,6 @@ def load_current_config():
 
 
 def save_data_config(dataset_path: str, target_column: str, exclude_columns: list) -> bool:
-    """Save new data settings to config.yaml"""
     config_file = Path("config/config.yaml")
     try:
         with open(config_file, "r", encoding="utf-8") as f:
@@ -41,7 +46,6 @@ def save_data_config(dataset_path: str, target_column: str, exclude_columns: lis
 
         with open(config_file, "w", encoding="utf-8") as f:
             yaml.dump(config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
-
         return True
     except Exception as e:
         st.error(f"Error saving config: {e}")
@@ -49,141 +53,184 @@ def save_data_config(dataset_path: str, target_column: str, exclude_columns: lis
 
 
 def main():
-    st.set_page_config(
-        page_title="DriftGuard Dashboard",
-        page_icon="🛡️",
-        layout="wide",
-    )
+    st.set_page_config(page_title="DriftGuard Dashboard", page_icon="🛡️", layout="wide")
 
-    st.title("🛡️ DriftGuard – Model Drift Observability")
-    st.markdown("Production-inspired monitoring & alerting dashboard")
+    st.title("🛡️ DriftGuard")
+    st.caption("AI Model Drift Detection • Monitoring • Alerting • Retraining")
 
-    # Always load the latest config
     cfg = load_current_config()
 
-    # -------------------------------------------------
-    # Sidebar – Dataset Configuration
-    # -------------------------------------------------
-    st.sidebar.header("Dataset Configuration")
+    # Sidebar
+    with st.sidebar:
+        st.header("Dataset Configuration")
+        new_path = st.text_input("Dataset Path", value=cfg["dataset_path"])
+        new_target = st.text_input("Target Column", value=cfg["target_column"])
+        exclude_text = st.text_input(
+            "Exclude Columns (comma separated)",
+            value=", ".join(cfg["exclude_columns"]) if cfg["exclude_columns"] else ""
+        )
 
-    new_path = st.sidebar.text_input("Dataset Path", value=cfg["dataset_path"])
-    new_target = st.sidebar.text_input("Target Column", value=cfg["target_column"])
-    exclude_text = st.sidebar.text_input(
-        "Exclude Columns (comma separated)",
-        value=", ".join(cfg["exclude_columns"]) if cfg["exclude_columns"] else ""
-    )
+        if st.button("Apply Dataset Settings", type="primary", use_container_width=True):
+            exclude_list = [c.strip() for c in exclude_text.split(",") if c.strip()]
+            if save_data_config(new_path, new_target, exclude_list):
+                st.success("Settings saved")
+                st.rerun()
 
-    if st.sidebar.button("Apply Dataset Settings", type="primary"):
-        exclude_list = [c.strip() for c in exclude_text.split(",") if c.strip()]
-        success = save_data_config(new_path, new_target, exclude_list)
+        st.divider()
+        st.markdown(f"**Current Target:** `{cfg['target_column']}`")
+        st.markdown(f"**Current Path:** `{cfg['dataset_path']}`")
 
-        if success:
-            st.sidebar.success("Settings saved! Reloading...")
-            st.rerun()
-        else:
-            st.sidebar.error("Failed to save settings.")
+        st.divider()
+        st.header("Run Pipeline")
+        shift_magnitude = st.slider("Drift Strength", 0.1, 1.5, 0.5, 0.1)
 
-    st.sidebar.markdown("---")
-    st.sidebar.caption(f"Current target: `{cfg['target_column']}`")
-    st.sidebar.caption(f"Current path: `{cfg['dataset_path']}`")
-# -------------------------------------------------
-    # Sidebar – Run Pipeline
-    # -------------------------------------------------
-    st.sidebar.header("Run Pipeline")
-    shift_magnitude = st.sidebar.slider("Drift Strength", 0.1, 1.5, 0.5, 0.1)
+        if st.button("Run Drift Pipeline", type="primary", use_container_width=True):
+            with st.spinner("Running pipeline..."):
+                try:
+                    settings_module.settings = Settings.from_yaml()
+                    pipeline = PipelineService()
+                    result = pipeline.run(drift_type="data", shift_magnitude=shift_magnitude)
+                    if result.success:
+                        st.success("Pipeline completed successfully")
+                        st.rerun()
+                    else:
+                        st.error(result.message)
+                except Exception as e:
+                    st.error(f"Error: {e}")
 
-    if st.sidebar.button("Run Drift Pipeline", type="primary"):
-        with st.spinner("Running pipeline... Please wait"):
-            try:
-                # Force reload settings so pipeline uses the latest config
-                from driftguard.config.settings import Settings
-                import driftguard.config.settings as settings_module
-                settings_module.settings = Settings.from_yaml()
+        st.divider()
+        history_limit = st.slider("History records", 5, 50, 10)
 
-                pipeline = PipelineService()
-                result = pipeline.run(
-                    drift_type="data",
-                    shift_magnitude=shift_magnitude,
-                )
-
-                if result.success:
-                    st.sidebar.success("Pipeline completed successfully!")
-                    if result.drift_report:
-                        st.sidebar.info(result.drift_report.summary)
-                    st.rerun()
-                else:
-                    st.sidebar.error(f"Pipeline failed: {result.message}")
-            except Exception as e:
-                st.sidebar.error(f"Error: {e}")
-
-    # -------------------------------------------------
     # Main content
-    # -------------------------------------------------
     monitor = MonitoringService()
     alerter = AlertService()
-
-    history_limit = st.sidebar.slider("History records to show", 5, 50, 10)
-
-    # Section 1: Current Status
-    st.header("Current Status")
-
     latest = monitor.get_latest_status()
 
-    if latest is None:
-        st.info("No monitoring data available yet. Click 'Run Drift Pipeline' in the sidebar.")
-    else:
-        col1, col2, col3, col4 = st.columns(4)
+    st.subheader("Current Status")
 
-        with col1:
-            st.metric("Drift Detected", "YES" if latest.get("drift_detected") else "NO")
-        with col2:
-            st.metric("Drift Score", f"{latest.get('drift_score', 0):.3f}")
-        with col3:
-            st.metric("Features Drifted", latest.get("n_features_drifted", 0))
-        with col4:
-            st.metric("Threshold", f"{cfg['threshold']:.2f}")
+    if latest is None:
+        st.info("No monitoring data yet. Click **Run Drift Pipeline**.")
+    else:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Drift Detected", "YES" if latest.get("drift_detected") else "NO")
+        c2.metric("Drift Score", f"{latest.get('drift_score', 0):.3f}")
+        c3.metric("Features Drifted", latest.get("n_features_drifted", 0))
+        c4.metric("Threshold", f"{cfg['threshold']:.2f}")
 
         st.caption(f"Last updated: {latest.get('recorded_at', 'N/A')}")
         st.markdown(f"**Summary:** {latest.get('summary', '')}")
 
-        # Per-feature scores with clean formatting
         feature_scores = latest.get("feature_drift_scores", {})
         if feature_scores:
             st.subheader("Per-Feature Drift Scores")
-
-            # clean the very small numbers
             clean_scores = []
             for feat, score in feature_scores.items():
-                if score < 0.0001:
-                    display_score = 0.0
-                else:
-                    display_score = round(score, 4)
+                display_score = 0.0 if score < 0.0001 else round(float(score), 4)
                 clean_scores.append({"Feature": feat, "Drift Score": display_score})
-
-            df_scores = pd.DataFrame(clean_scores)
-            df_scores = df_scores.sort_values("Drift Score", ascending=False)
-            st.dataframe(df_scores, use_container_width=True)
+            df_scores = pd.DataFrame(clean_scores).sort_values("Drift Score", ascending=False)
+            st.dataframe(df_scores, use_container_width=True, hide_index=True)
 
         report_path = latest.get("report_path")
         if report_path and Path(report_path).exists():
             st.markdown(f"📊 [Open full Evidently Report]({report_path})")
 
-    # Section 2: Drift Trend
-    st.header("Drift Score Trend")
+    st.divider()
 
+    # Retraining Decision
+    st.subheader("Retraining Decision")
+
+    if latest and latest.get("drift_detected"):
+        score = latest.get("drift_score", 0)
+        n_features = latest.get("n_features_drifted", 0)
+
+        if score >= 0.5 or n_features >= 5:
+            st.error(f"🔴 **Critical Drift Detected** (score: {score:.3f})")
+            st.write("Strong recommendation: Retrain the model with the new data.")
+        elif score >= cfg["threshold"]:
+            st.warning(f"🟠 **Warning Drift Detected** (score: {score:.3f})")
+            st.write("Consider retraining the model.")
+        else:
+            st.info("Drift detected but below critical level.")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            if st.button("✅ Retrain Model", type="primary", use_container_width=True):
+                with st.spinner("Retraining model..."):
+                    try:
+                        settings_module.settings = Settings.from_yaml()
+                        target_col = settings_module.settings.data.target_column
+
+                        data_service = DataService()
+                        _, raw_df = data_service.load_reference_data()
+                        cleaned = CleaningService().clean(raw_df)
+                        reference = FeatureEngineeringService().transform(cleaned)
+
+                        if target_col not in reference.columns:
+                            st.error(f"Target column '{target_col}' not found in data.")
+                            st.stop()
+
+                        # Make target clean for classification
+                        reference[target_col] = pd.to_numeric(reference[target_col], errors="coerce")
+                        reference = reference.dropna(subset=[target_col])
+                        reference[target_col] = reference[target_col].astype(int)
+
+                        simulator = DriftSimulationService(random_state=42)
+                        current = simulator.create_production_batch(
+                            reference, drift_type="data", shift_magnitude=0.5
+                        )
+
+                        current[target_col] = pd.to_numeric(current[target_col], errors="coerce")
+                        current = current.dropna(subset=[target_col])
+                        current[target_col] = current[target_col].astype(int)
+
+                        from driftguard.domain.entities import DriftReport
+                        report = DriftReport(
+                            drift_detected=latest.get("drift_detected"),
+                            drift_score=latest.get("drift_score", 0),
+                            n_features_drifted=latest.get("n_features_drifted", 0),
+                            feature_drift_scores=latest.get("feature_drift_scores", {}),
+                            summary=latest.get("summary", ""),
+                        )
+
+                        retrainer = RetrainingService()
+                        retrain_result = retrainer.retrain(
+                            current_data=current,
+                            report=report,
+                            target_column=target_col,
+                        )
+
+                        if retrain_result.triggered:
+                            st.success(retrain_result.message)
+                            if retrain_result.mlflow_run_id:
+                                st.info(f"MLflow Run ID: `{retrain_result.mlflow_run_id}`")
+                        else:
+                            st.info(retrain_result.message)
+
+                    except Exception as e:
+                        st.error(f"Retraining failed: {e}")
+
+        with col2:
+            if st.button("⏭️ Skip Retraining", use_container_width=True):
+                st.info("Retraining skipped by user.")
+    else:
+        st.success("No significant drift detected. Retraining is not required.")
+
+    st.divider()
+
+    # Trend
+    st.subheader("Drift Score Trend")
     trend = monitor.get_drift_trend(limit=history_limit)
     if trend:
-        trend_df = pd.DataFrame({
-            "Run": list(range(1, len(trend) + 1)),
-            "Drift Score": trend[::-1]
-        })
-        st.line_chart(trend_df.set_index("Run"))
+        trend_df = pd.DataFrame({"Run": list(range(1, len(trend)+1)), "Drift Score": trend[::-1]})
+        st.line_chart(trend_df.set_index("Run"), height=250)
     else:
         st.info("No trend data available yet.")
 
-    # Section 3: Active Alerts
-    st.header("Active Alerts")
+    st.divider()
 
+    # Alerts
+    st.subheader("Active Alerts")
     alerts = alerter.get_active_alerts()
     if not alerts:
         st.success("No active alerts.")
@@ -194,9 +241,9 @@ def main():
                 st.write(f"**Message:** {alert.message}")
                 st.write(f"**Drift Score:** {alert.drift_score:.3f}")
                 st.write(f"**Created:** {alert.created_at}")
-                st.write(f"**Alert ID:** `{alert.alert_id}`")
+                st.code(alert.alert_id, language=None)
 
-    st.markdown("---")
+    st.divider()
     st.caption("DriftGuard • Local Observability Dashboard")
 
 

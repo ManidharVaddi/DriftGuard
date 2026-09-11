@@ -2,7 +2,7 @@
 
 import json
 import logging
-from datetime import datetime,timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -10,23 +10,45 @@ logger = logging.getLogger(__name__)
 
 
 class MonitoringStore:
-    """Persists monitoring records as JSON lines (one record per line)."""
+    """Persists monitoring records as JSON lines."""
 
-    def __init__(self, storage_dir: str = "data/monitoring") -> None:
+    def __init__(self, storage_dir: str = "data/monitoring", max_records: int = 200) -> None:
         self.storage_dir = Path(storage_dir)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.history_file = self.storage_dir / "drift_history.jsonl"
+        self.max_records = max_records
 
     def append(self, record: Dict[str, Any]) -> None:
-        """Append one monitoring record."""
-        record = dict(record)  # shallow copy
-        record["recorded_at"] = datetime.now(timezone.utc).isoformat(),
+        """Append one monitoring record and apply retention."""
+        record = dict(record)
+        record["recorded_at"] = datetime.now(timezone.utc).isoformat()
 
         with open(self.history_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
 
-        logger.info("Monitoring record appended | drift_detected=%s | score=%.3f",
-                    record.get("drift_detected"), record.get("drift_score", 0.0))
+        # keep only the latest max_records
+        self._apply_retention()
+
+        logger.info(
+            "Monitoring record appended | drift_detected=%s | score=%.3f",
+            record.get("drift_detected"),
+            record.get("drift_score", 0.0),
+        )
+
+    def _apply_retention(self) -> None:
+        """Keep only the most recent records."""
+        if not self.history_file.exists():
+            return
+
+        with open(self.history_file, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+
+        if len(lines) > self.max_records:
+            # keep only the last max_records
+            lines = lines[-self.max_records:]
+            with open(self.history_file, "w", encoding="utf-8") as f:
+                f.writelines(lines)
+            logger.info("Monitoring history trimmed to %d records", self.max_records)
 
     def get_history(self, limit: int = 50) -> List[Dict[str, Any]]:
         """Return the most recent records (newest first)."""
@@ -40,7 +62,6 @@ class MonitoringStore:
                 if line:
                     records.append(json.loads(line))
 
-        # Newest first
         records.reverse()
         return records[:limit]
 

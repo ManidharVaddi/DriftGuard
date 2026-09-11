@@ -1,11 +1,13 @@
 """Application service for raising alerts based on drift reports."""
 
+import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import List, Optional
 
-from driftguard.domain.entities import Alert, DriftReport
+from driftguard.domain.entities import Alert, AlertSeverity, DriftReport
 from driftguard.config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -14,59 +16,103 @@ logger = logging.getLogger(__name__)
 class AlertService:
     """Evaluates drift reports and raises alerts when thresholds are breached."""
 
-    def __init__(self, threshold: float | None = None) -> None:
-        self.threshold = threshold if threshold is not None else settings.drift.threshold
-        self._alerts: List[Alert] = []          # in-memory for now (local demo)
+    def __init__(self, storage_dir: str = "data/monitoring") -> None:
+        self.storage_dir = Path(storage_dir)
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.alerts_file = self.storage_dir / "alerts.jsonl"
+        self._alerts: List[Alert] = []
+        self._load_alerts()
+
+    def _load_alerts(self) -> None:
+        """Load existing alerts from file."""
+        if not self.alerts_file.exists():
+            return
+
+        try:
+            with open(self.alerts_file, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    alert = Alert(
+                        alert_id=data["alert_id"],
+                        severity=AlertSeverity(data["severity"]),
+                        title=data["title"],
+                        message=data["message"],
+                        drift_score=data["drift_score"],
+                        created_at=data["created_at"],
+                        acknowledged=data.get("acknowledged", False),
+                    )
+                    self._alerts.append(alert)
+            logger.info("Loaded %d alerts from file", len(self._alerts))
+        except Exception as e:
+            logger.warning("Could not load alerts: %s", e)
+
+    def _save_alert(self, alert: Alert) -> None:
+        """Append one alert to the file."""
+        record = {
+            "alert_id": alert.alert_id,
+            "severity": alert.severity.value,
+            "title": alert.title,
+            "message": alert.message,
+            "drift_score": alert.drift_score,
+            "created_at": alert.created_at,
+            "acknowledged": alert.acknowledged,
+        }
+        with open(self.alerts_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
 
     def evaluate(self, report: DriftReport) -> Optional[Alert]:
-        """
-        Inspect a DriftReport and raise an alert if necessary.
+        """Inspect a DriftReport and raise an alert if necessary."""
+        threshold = settings.drift.threshold
+        warning_threshold = settings.drift.warning_threshold
+        critical_threshold = settings.drift.critical_threshold
+        critical_features = settings.drift.critical_features_drifted
 
-        Returns:
-            The created Alert if one was raised, otherwise None.
-        """
-        if not report.drift_detected and report.drift_score < self.threshold:
-            logger.info("No alert needed | score=%.3f < threshold=%.3f",
-                        report.drift_score, self.threshold)
+        if not report.drift_detected and report.drift_score < threshold:
+            logger.info(
+                "No alert needed | score=%.3f < threshold=%.3f",
+                report.drift_score, threshold
+            )
             return None
 
-        # Determine severity
-        if report.drift_score >= 0.5 or report.n_features_drifted >= 5:
-            severity = "critical"
-        elif report.drift_score >= self.threshold:
-            severity = "warning"
+        if (report.drift_score >= critical_threshold or
+                report.n_features_drifted >= critical_features):
+            severity = AlertSeverity.CRITICAL
+        elif report.drift_score >= warning_threshold:
+            severity = AlertSeverity.WARNING
         else:
-            severity = "info"
+            severity = AlertSeverity.INFO
 
         alert = Alert(
             alert_id=str(uuid.uuid4()),
             severity=severity,
-            title=f"Data Drift Detected ({severity.upper()})",
+            title=f"Data Drift Detected ({severity.value.upper()})",
             message=report.summary,
             drift_score=report.drift_score,
             created_at=datetime.now(timezone.utc).isoformat(),
         )
 
         self._alerts.append(alert)
+        self._save_alert(alert)
         self._notify(alert)
         return alert
 
     def _notify(self, alert: Alert) -> None:
-        """Simple local notification (console + log)."""
+        """Simple local notification."""
         logger.warning(
             "ALERT [%s] %s | score=%.3f | %s",
-            alert.severity.upper(),
+            alert.severity.value.upper(),
             alert.title,
             alert.drift_score,
             alert.message,
         )
-        # In a real system this would call email / Slack / PagerDuty, etc.
-        # For DriftGuard we keep it local and visible.
 
     def get_active_alerts(self) -> List[Alert]:
-        """Return all alerts raised in this session (newest last)."""
+        """Return all alerts (newest last)."""
         return list(self._alerts)
 
     def clear_alerts(self) -> None:
-        """Clear in-memory alerts (useful for testing)."""
+        """Clear in-memory alerts (file is kept)."""
         self._alerts.clear()
