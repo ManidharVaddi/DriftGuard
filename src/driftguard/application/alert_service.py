@@ -113,6 +113,62 @@ class AlertService:
         """Return all alerts (newest last)."""
         return list(self._alerts)
 
+
+
+    def acknowledge_alert(self, alert_id: str) -> bool:
+        """
+        Mark an alert as acknowledged and update the file.
+        Returns True if the alert was found and updated.
+        """
+        updated = False
+        new_alerts = []
+
+        for alert in self._alerts:
+            if alert.alert_id == alert_id and not alert.acknowledged:
+                # create a new Alert with acknowledged=True
+                updated_alert = Alert(
+                    alert_id=alert.alert_id,
+                    severity=alert.severity,
+                    title=alert.title,
+                    message=alert.message,
+                    drift_score=alert.drift_score,
+                    created_at=alert.created_at,
+                    acknowledged=True,
+                )
+                new_alerts.append(updated_alert)
+                updated = True
+            else:
+                new_alerts.append(alert)
+
+        if updated:
+            self._alerts = new_alerts
+            self._rewrite_alerts_file()
+            logger.info("Alert acknowledged: %s", alert_id)
+
+        return updated
+
+    def _rewrite_alerts_file(self) -> None:
+        """Rewrite the entire alerts file with current state."""
+        with open(self.alerts_file, "w", encoding="utf-8") as f:
+            for alert in self._alerts:
+                record = {
+                    "alert_id": alert.alert_id,
+                    "severity": alert.severity.value,
+                    "title": alert.title,
+                    "message": alert.message,
+                    "drift_score": alert.drift_score,
+                    "created_at": alert.created_at,
+                    "acknowledged": alert.acknowledged,
+                }
+                f.write(json.dumps(record) + "\n")
+
+    def clear_all_alerts(self) -> None:
+        """Delete all alerts from memory and from the file."""
+        self._alerts = []
+        if self.alerts_file.exists():
+            self.alerts_file.unlink()
+        logger.info("All alerts cleared")
+
     def clear_alerts(self) -> None:
         """Clear in-memory alerts (file is kept)."""
         self._alerts.clear()

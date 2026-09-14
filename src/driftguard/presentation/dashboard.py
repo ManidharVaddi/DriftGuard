@@ -1,10 +1,11 @@
-"""Streamlit dashboard for DriftGuard observability."""
+"""Streamlit dashboard for DriftGuard with Authentication."""
 
 import streamlit as st
 import pandas as pd
 from pathlib import Path
 import yaml
 
+from driftguard.infrastructure.auth_store import AuthStore
 from driftguard.application.monitoring_service import MonitoringService
 from driftguard.application.alert_service import AlertService
 from driftguard.application.pipeline_service import PipelineService
@@ -52,17 +53,53 @@ def save_data_config(dataset_path: str, target_column: str, exclude_columns: lis
         return False
 
 
-def main():
-    st.set_page_config(page_title="DriftGuard Dashboard", page_icon="🛡️", layout="wide")
+def show_login_page():
+    """Display the login page."""
+    st.title("🛡️ DriftGuard Login")
+    st.markdown("### Access Restricted")
+    st.write("Only authorized users can access this platform.")
 
-    st.title("🛡️ DriftGuard")
-    st.caption("AI Model Drift Detection • Monitoring • Alerting • Retraining")
+    with st.form("login_form"):
+        email = st.text_input("Email Address", placeholder="your.email@company.com")
+        submitted = st.form_submit_button("Login", type="primary", use_container_width=True)
+
+        if submitted:
+            if not email or "@" not in email:
+                st.error("Please enter a valid email address.")
+                return
+
+            auth = AuthStore()
+            if auth.is_allowed(email):
+                user = auth.get_user(email)
+                st.session_state["authenticated"] = True
+                st.session_state["user_email"] = email
+                st.session_state["user_name"] = user.get("name", "") if user else ""
+                st.session_state["user_role"] = user.get("role", "junior") if user else "junior"
+                st.success(f"Welcome, {st.session_state['user_name'] or email}!")
+                st.rerun()
+            else:
+                st.error("Access Denied. Your email is not authorized. Contact the Project Head.")
+
+
+def show_main_dashboard():
+    """Display the main DriftGuard dashboard (only after login)."""
 
     cfg = load_current_config()
 
     # Sidebar
     with st.sidebar:
+        st.markdown(f"**Logged in as:** `{st.session_state.get('user_email')}`")
+        st.markdown(f"**Role:** `{st.session_state.get('user_role')}`")
+
+        if st.button("Logout", use_container_width=True):
+            for key in ["authenticated", "user_email", "user_name", "user_role"]:
+                if key in st.session_state:
+                    del st.session_state[key]
+            st.rerun()
+
+        st.divider()
         st.header("Dataset Configuration")
+
         new_path = st.text_input("Dataset Path", value=cfg["dataset_path"])
         new_target = st.text_input("Target Column", value=cfg["target_column"])
         exclude_text = st.text_input(
@@ -101,7 +138,10 @@ def main():
         st.divider()
         history_limit = st.slider("History records", 5, 50, 10)
 
-    # Main content
+    # Main Content
+    st.title("🛡️ DriftGuard")
+    st.caption("AI Model Drift Detection • Monitoring • Alerting • Retraining")
+
     monitor = MonitoringService()
     alerter = AlertService()
     latest = monitor.get_latest_status()
@@ -131,13 +171,40 @@ def main():
             st.dataframe(df_scores, use_container_width=True, hide_index=True)
 
         report_path = latest.get("report_path")
-        if report_path and Path(report_path).exists():
-            st.markdown(f"📊 [Open full Evidently Report]({report_path})")
+        if report_path:
+            report_file = Path(report_path)
+            if report_file.exists():
+                st.markdown("### Evidently Report")
+                st.write(f"**Report file:** `{report_file.resolve()}`")
+
+                # Provide a download button (most reliable method)
+                with open(report_file, "rb") as f:
+                    st.download_button(
+                        label="📥 Download Evidently HTML Report",
+                        data=f,
+                        file_name=report_file.name,
+                        mime="text/html",
+                        use_container_width=True
+                    )
+            else:
+                st.warning("Evidently report file not found on disk.")
 
     st.divider()
 
-    # Retraining Decision
+  # -------------------------------------------------
+    # Retraining Decision Section
+    # -------------------------------------------------
     st.subheader("Retraining Decision")
+
+    from driftguard.infrastructure.decision_store import DecisionStore
+    decision_store = DecisionStore()
+    last_decision = decision_store.get_last_decision()
+
+    # Show last decision if it exists
+    if last_decision:
+        decision_time = last_decision.get("timestamp", "")[:19].replace("T", " ")
+        decision_type = last_decision.get("decision", "").upper()
+        st.info(f"Last decision: **{decision_type}** on {decision_time} UTC")
 
     if latest and latest.get("drift_detected"):
         score = latest.get("drift_score", 0)
@@ -167,10 +234,9 @@ def main():
                         reference = FeatureEngineeringService().transform(cleaned)
 
                         if target_col not in reference.columns:
-                            st.error(f"Target column '{target_col}' not found in data.")
+                            st.error(f"Target column '{target_col}' not found.")
                             st.stop()
 
-                        # Make target clean for classification
                         reference[target_col] = pd.to_numeric(reference[target_col], errors="coerce")
                         reference = reference.dropna(subset=[target_col])
                         reference[target_col] = reference[target_col].astype(int)
@@ -200,6 +266,13 @@ def main():
                             target_column=target_col,
                         )
 
+                        # Record the decision
+                        decision_store.save_decision(
+                            decision="retrain",
+                            drift_score=score,
+                            extra={"mlflow_run_id": retrain_result.mlflow_run_id}
+                        )
+
                         if retrain_result.triggered:
                             st.success(retrain_result.message)
                             if retrain_result.mlflow_run_id:
@@ -207,12 +280,20 @@ def main():
                         else:
                             st.info(retrain_result.message)
 
+                        st.rerun()
+
                     except Exception as e:
                         st.error(f"Retraining failed: {e}")
 
         with col2:
             if st.button("⏭️ Skip Retraining", use_container_width=True):
-                st.info("Retraining skipped by user.")
+                decision_store.save_decision(
+                    decision="skip",
+                    drift_score=score
+                )
+                st.success("Retraining skipped. Decision recorded.")
+                st.rerun()
+
     else:
         st.success("No significant drift detected. Retraining is not required.")
 
@@ -222,29 +303,81 @@ def main():
     st.subheader("Drift Score Trend")
     trend = monitor.get_drift_trend(limit=history_limit)
     if trend:
-        trend_df = pd.DataFrame({"Run": list(range(1, len(trend)+1)), "Drift Score": trend[::-1]})
+        trend_df = pd.DataFrame({
+            "Run": list(range(1, len(trend) + 1)),
+            "Drift Score": trend[::-1]
+        })
         st.line_chart(trend_df.set_index("Run"), height=250)
     else:
         st.info("No trend data available yet.")
 
     st.divider()
 
-    # Alerts
-    st.subheader("Active Alerts")
+  # -------------------------------------------------
+    # Alerts Section
+    # -------------------------------------------------
+    st.subheader("Alerts")
+
+    col_a, col_b = st.columns([3, 1])
+    with col_b:
+        if st.button("🗑️ Clear All Alerts", use_container_width=True):
+            alerter.clear_all_alerts()
+            st.success("All alerts cleared")
+            st.rerun()
+
     alerts = alerter.get_active_alerts()
+
     if not alerts:
-        st.success("No active alerts.")
+        st.success("No alerts present.")
     else:
+        active_alerts = [a for a in alerts if not a.acknowledged]
+        acknowledged_alerts = [a for a in alerts if a.acknowledged]
+
+        st.markdown(f"**Active:** {len(active_alerts)} | **Acknowledged:** {len(acknowledged_alerts)}")
+
         for alert in reversed(alerts):
-            color = {"critical": "🔴", "warning": "🟠", "info": "🔵"}.get(alert.severity, "⚪")
-            with st.expander(f"{color} [{alert.severity.upper()}] {alert.title}"):
+            color = {
+                "critical": "🔴",
+                "warning": "🟠",
+                "info": "🔵"
+            }.get(alert.severity.value, "⚪")
+
+            status = "✅ Acknowledged" if alert.acknowledged else "🔴 Active"
+
+            with st.expander(f"{color} [{alert.severity.value.upper()}] {alert.title} — {status}"):
                 st.write(f"**Message:** {alert.message}")
                 st.write(f"**Drift Score:** {alert.drift_score:.3f}")
                 st.write(f"**Created:** {alert.created_at}")
                 st.code(alert.alert_id, language=None)
 
+                if not alert.acknowledged:
+                    if st.button("Acknowledge Alert", key=f"ack_{alert.alert_id}"):
+                        success = alerter.acknowledge_alert(alert.alert_id)
+                        if success:
+                            st.success("Alert acknowledged")
+                            st.rerun()
+                        else:
+                            st.error("Failed to acknowledge alert")
+
     st.divider()
-    st.caption("DriftGuard • Local Observability Dashboard")
+    st.caption("DriftGuard • Authenticated Observability Dashboard")
+
+
+def main():
+    st.set_page_config(
+        page_title="DriftGuard",
+        page_icon="🛡️",
+        layout="wide",
+    )
+
+    # Authentication gate
+    if "authenticated" not in st.session_state:
+        st.session_state["authenticated"] = False
+
+    if not st.session_state["authenticated"]:
+        show_login_page()
+    else:
+        show_main_dashboard()
 
 
 if __name__ == "__main__":

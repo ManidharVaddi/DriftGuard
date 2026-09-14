@@ -34,10 +34,10 @@ class DriftConfig(BaseModel):
 
 
 class DataConfig(BaseModel):
-    dataset_path: str = "data/reference/reference.csv"
+    training_dataset_path: str = "data/training_dataset"
+    production_dataset_path: str = "data/production_dataset"
     target_column: str = "target"
     exclude_columns: List[str] = Field(default_factory=list)
-
 
 class Settings(BaseSettings):
     app: AppConfig = Field(default_factory=AppConfig)
