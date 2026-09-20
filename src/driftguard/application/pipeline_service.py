@@ -2,14 +2,11 @@
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
-
-import pandas as pd
+from typing import Optional
 
 from driftguard.application.data_service import DataService
 from driftguard.application.cleaning_service import CleaningService
 from driftguard.application.feature_engineering_service import FeatureEngineeringService
-from driftguard.application.drift_simulation_service import DriftSimulationService
 from driftguard.application.drift_detection_service import DriftDetectionService
 from driftguard.application.monitoring_service import MonitoringService
 from driftguard.application.alert_service import AlertService
@@ -30,108 +27,90 @@ class PipelineResult:
 
 
 class PipelineService:
-    """Orchestrates the full DriftGuard flow."""
+    """Orchestrates Drift Detection between training and production data."""
 
     def __init__(self) -> None:
         self.data_service = DataService()
         self.cleaner = CleaningService()
         self.fe_service = FeatureEngineeringService()
-        self.simulator = DriftSimulationService(random_state=42)
         self.detector = DriftDetectionService()
         self.monitor = MonitoringService()
         self.alerter = AlertService()
 
-    def run(
-        self,
-        drift_type: str = "data",
-        shift_magnitude: float = 0.8,
-        features_to_shift: Optional[list] = None,
-        generate_report: bool = True,
-    ) -> PipelineResult:
+    def run_drift_detection(self, generate_report: bool = True) -> PipelineResult:
         """
-        Execute the full pipeline:
-
-        Load reference → Validate → Clean → Feature Engineer →
-        Simulate production data → Detect drift → Record monitoring → Raise alert
+        Compare training_dataset (reference) vs production_dataset (current).
+        This is the main drift detection operation.
         """
         try:
-            logger.info("=== DriftGuard Pipeline Started ===")
+            logger.info("=== Drift Detection Started ===")
 
-                    # 1. Load & prepare reference data
-            _, raw_df = self.data_service.load_reference_data()
+            # 1. Load Training data (Reference)
+            _, train_raw = self.data_service.load_training_data()
+            target_col = self.data_service.get_target_column()
 
-            # changed: basic validation only
-            # we check that the target column from config exists
-            # instead of forcing the old hard-coded REFERENCE_SCHEMA
-                    # get target column fresh from config
-            from driftguard.application.data_service import DataService
-            target_col = DataService().get_target_column()
-
-            if target_col not in raw_df.columns:
+            if target_col not in train_raw.columns:
                 raise ValueError(
-                    f"Target column '{target_col}' not found in the dataset.\n"
-                    f"Available columns: {list(raw_df.columns)}\n"
-                    f"Please check the Target Column in the dashboard and click Apply."
+                    f"Target column '{target_col}' not found in training data.\n"
+                    f"Available columns: {list(train_raw.columns)}"
                 )
 
-            if raw_df.empty:
-                raise ValueError("Dataset is empty")
+            train_clean = self.cleaner.clean(train_raw)
+            reference = self.fe_service.transform(train_clean)
+            logger.info("Training (reference) data ready | shape=%s", reference.shape)
 
-            logger.info("Basic validation passed | target='%s' | columns=%s", target_col, list(raw_df.columns))
+            # 2. Load Production data (Current)
+            _, prod_raw = self.data_service.load_production_data()
 
-            cleaned = self.cleaner.clean(raw_df)
-            reference = self.fe_service.transform(cleaned)
-            logger.info("Reference data prepared | shape=%s", reference.shape)
+            if target_col not in prod_raw.columns:
+                raise ValueError(
+                    f"Target column '{target_col}' not found in production data.\n"
+                    f"Available columns: {list(prod_raw.columns)}"
+                )
 
-            # 2. Create current (production) data
-            if features_to_shift is None:
-                from driftguard.config.settings import settings
-                target_col = settings.data.target_column
-                features_to_shift = [
-                    col for col in reference.select_dtypes(include="number").columns
-                    if col != target_col
-                ]
-                logger.info("Auto-selected features to shift: %s", features_to_shift)
-
-            current = self.simulator.create_production_batch(
-                reference,
-                drift_type=drift_type,
-                features_to_shift=features_to_shift,
-                shift_magnitude=shift_magnitude,
-            )
-            logger.info("Current data created | shape=%s | drift_type=%s", current.shape, drift_type)
+            prod_clean = self.cleaner.clean(prod_raw)
+            current = self.fe_service.transform(prod_clean)
+            logger.info("Production (current) data ready | shape=%s", current.shape)
 
             # 3. Detect drift
             report = self.detector.detect(
                 reference=reference,
                 current=current,
+                target_column=target_col,
                 generate_report=generate_report,
             )
             logger.info("Drift detection finished | %s", report.summary)
 
-            # 4. Record in monitoring
+            # 4. Record monitoring
+            dataset_name = self.data_service.get_selected_dataset()
             self.monitor.record_drift(
-                report,
-                extra={"pipeline_run": True, "drift_type": drift_type},
-            )
+                    report,
+                    extra={
+                        "pipeline_run": True,
+                        "mode": "drift_detection",
+                        "dataset": dataset_name,
+                        "reference_source": "training_datasets",
+                        "current_source": "production_datasets",
+                    },
+                )
 
-            # 5. Evaluate and raise alert if needed
+            # 5. Raise alert if needed
             alert = self.alerter.evaluate(report)
 
-            logger.info("=== DriftGuard Pipeline Completed Successfully ===")
+            logger.info("=== Drift Detection Completed Successfully ===")
 
             return PipelineResult(
                 success=True,
                 drift_report=report,
                 alert=alert,
-                message="Pipeline completed successfully",
+                message="Drift detection completed successfully",
                 reference_shape=reference.shape,
                 current_shape=current.shape,
             )
 
         except Exception as exc:
-            logger.exception("Pipeline failed")
+            logger.exception("Drift detection failed")
             return PipelineResult(
                 success=False,
-                message=f"Pipeline failed: {exc}",
+                message=f"Drift detection failed: {exc}",
             )

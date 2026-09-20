@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Tuple, List, Optional
+from typing import Tuple, List
 
 import pandas as pd
 import yaml
@@ -21,88 +21,129 @@ def _load_data_config() -> dict:
 
     data = config.get("data", {})
     return {
-        "training_dataset_path": data.get("training_dataset_path", "data/training_dataset"),
-        "production_dataset_path": data.get("production_dataset_path", "data/production_dataset"),
+        "training_datasets_root": data.get("training_datasets_root", "data/training_datasets"),
+        "production_datasets_root": data.get("production_datasets_root", "data/production_datasets"),
+        "selected_dataset": data.get("selected_dataset", ""),
         "target_column": data.get("target_column", "target"),
         "exclude_columns": data.get("exclude_columns", []),
+        "dataset_targets": data.get("dataset_targets", {}) or {},
     }
 
 
 class DataService:
-    """Orchestrates loading of training and production data."""
+    """Loads training and production CSVs from named dataset folders."""
 
     def __init__(self, loader: DataLoader | None = None) -> None:
         self.loader = loader or DataLoader()
 
-    def _get_csv_file_from_folder(self, folder_path: str) -> Path:
-        """
-        Find the first CSV file inside the given folder.
-        Raises a clear error if no CSV is found.
-        """
-        folder = Path(folder_path)
+    def list_datasets(self) -> List[str]:
+        """Return dataset folder names that exist under training_datasets."""
+        cfg = _load_data_config()
+        root = Path(cfg["training_datasets_root"])
+        if not root.exists():
+            return []
+        names = [p.name for p in root.iterdir() if p.is_dir()]
+        names.sort()
+        return names
 
-        if not folder.exists():
+    def get_selected_dataset(self) -> str:
+        cfg = _load_data_config()
+        selected = (cfg["selected_dataset"] or "").strip()
+        if selected:
+            return selected
+        available = self.list_datasets()
+        if not available:
+            raise FileNotFoundError(
+                "No dataset folders found under training_datasets. "
+                "Create a folder like training_datasets/titanic_dataset/"
+            )
+        return available[0]
+
+    def get_target_column(self, dataset_name: str | None = None) -> str:
+        cfg = _load_data_config()
+        name = dataset_name or self.get_selected_dataset()
+        mapping = cfg.get("dataset_targets") or {}
+        if name in mapping and mapping[name]:
+            return str(mapping[name])
+        return cfg["target_column"]
+
+    def _get_csv_file_from_folder(self, folder_path: Path) -> Path:
+        if not folder_path.exists():
             raise FileNotFoundError(
                 f"Dataset folder not found: {folder_path}\n"
-                f"Please create the folder and place a CSV file inside it."
+                "Create the folder and place a CSV file inside it."
             )
 
-        csv_files = list(folder.glob("*.csv"))
-
+        csv_files = sorted(folder_path.glob("*.csv"))
         if not csv_files:
             raise FileNotFoundError(
                 f"No CSV file found inside: {folder_path}\n"
-                f"Please place at least one .csv file in this folder."
+                "Place at least one .csv file in this folder."
             )
-
-        # Use the first CSV found
         return csv_files[0]
 
-    def load_training_data(self) -> Tuple[Dataset, pd.DataFrame]:
-        """
-        Load data from the training_dataset folder.
-        Used for initial model training and as reference data.
-        """
+    def _apply_excludes(self, df: pd.DataFrame, exclude_cols: list) -> pd.DataFrame:
+        if not exclude_cols:
+            return df
+        cols_to_drop = [c for c in exclude_cols if c in df.columns]
+        if cols_to_drop:
+            df = df.drop(columns=cols_to_drop)
+            logger.info("Dropped excluded columns: %s", cols_to_drop)
+        return df
+
+    def load_training_data(self, dataset_name: str | None = None) -> Tuple[Dataset, pd.DataFrame]:
+        """Load CSV from training_datasets/<dataset_name>/."""
         cfg = _load_data_config()
-        folder_path = cfg["training_dataset_path"]
-        exclude_cols = cfg["exclude_columns"]
+        name = dataset_name or self.get_selected_dataset()
+        folder = Path(cfg["training_datasets_root"]) / name
+        csv_path = self._get_csv_file_from_folder(folder)
+        logger.info("Loading TRAINING data [%s] from: %s", name, csv_path)
 
-        csv_path = self._get_csv_file_from_folder(folder_path)
-        logger.info("Loading TRAINING data from: %s", csv_path)
-
-        dataset, df = self.loader.load_csv(relative_path=str(csv_path), name="training")
-
-        if exclude_cols:
-            cols_to_drop = [c for c in exclude_cols if c in df.columns]
-            if cols_to_drop:
-                df = df.drop(columns=cols_to_drop)
-                logger.info("Dropped excluded columns: %s", cols_to_drop)
-
+        dataset, df = self.loader.load_csv(relative_path=str(csv_path), name=f"training_{name}")
+        df = self._apply_excludes(df, cfg["exclude_columns"])
         return dataset, df
 
-    def load_production_data(self) -> Tuple[Dataset, pd.DataFrame]:
-        """
-        Load data from the production_dataset folder.
-        Used for drift detection and for retraining.
-        """
+    def load_production_data(self, dataset_name: str | None = None) -> Tuple[Dataset, pd.DataFrame]:
+        """Load CSV from production_datasets/<dataset_name>/."""
         cfg = _load_data_config()
-        folder_path = cfg["production_dataset_path"]
-        exclude_cols = cfg["exclude_columns"]
-
-        csv_path = self._get_csv_file_from_folder(folder_path)
-        logger.info("Loading PRODUCTION data from: %s", csv_path)
-
-        dataset, df = self.loader.load_csv(relative_path=str(csv_path), name="production")
-
-        if exclude_cols:
-            cols_to_drop = [c for c in exclude_cols if c in df.columns]
-            if cols_to_drop:
-                df = df.drop(columns=cols_to_drop)
-                logger.info("Dropped excluded columns: %s", cols_to_drop)
-
+        name = dataset_name or self.get_selected_dataset()
+        folder = Path(cfg["production_datasets_root"]) / name
+        csv_path = self._get_csv_file_from_folder(folder)
+        logger.info("Loading PRODUCTION data [%s] from: %s", name, csv_path)
+        dataset, df = self.loader.load_csv(relative_path=str(csv_path), name=f"production_{name}")
+        df = self._apply_excludes(df, cfg["exclude_columns"])
         return dataset, df
+        
 
-    def get_target_column(self) -> str:
-        """Return the target column name from config."""
-        cfg = _load_data_config()
-        return cfg["target_column"]
+    def promote_production_to_training(self, dataset_name: str | None = None) -> str:
+                """After retraining, production CSV becomes the new training CSV."""
+                import shutil
+                from datetime import datetime, timezone
+
+                cfg = _load_data_config()
+                name = dataset_name or self.get_selected_dataset()
+
+                train_folder = Path(cfg["training_datasets_root"]) / name
+                prod_folder = Path(cfg["production_datasets_root"]) / name
+
+                train_csv = self._get_csv_file_from_folder(train_folder)
+                prod_csv = self._get_csv_file_from_folder(prod_folder)
+
+                archive_dir = train_folder / "archive"
+                archive_dir.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                archived = archive_dir / f"{train_csv.stem}_{stamp}{train_csv.suffix}"
+                shutil.copy2(train_csv, archived)
+
+                destination = train_folder / prod_csv.name
+                if train_csv.exists() and train_csv.name != prod_csv.name:
+                    train_csv.unlink()
+                shutil.copy2(prod_csv, destination)
+
+                logger.info(
+                    "Promoted production to training | dataset=%s | archived=%s | new_training=%s",
+                    name, archived, destination
+                )
+                return str(destination)
+                
+           

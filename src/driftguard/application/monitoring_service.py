@@ -37,9 +37,12 @@ class MonitoringService:
         self.store.append(record)
         logger.info("Drift result recorded in monitoring history")
 
-    def get_latest_status(self) -> Dict[str, Any] | None:
-        """Return the most recent monitoring record."""
-        return self.store.get_latest()
+    def get_latest_status(self, dataset: str | None = None):
+        """Return newest monitoring record. If dataset is given, only that dataset."""
+        history = self.get_history(limit=200)
+        if dataset:
+            history = [r for r in history if r.get("dataset") == dataset]
+        return history[0] if history else None
 
     def get_history(self, limit: int = 20) -> List[Dict[str, Any]]:
         """Return recent monitoring history (newest first)."""

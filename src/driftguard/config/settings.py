@@ -34,10 +34,12 @@ class DriftConfig(BaseModel):
 
 
 class DataConfig(BaseModel):
-    training_dataset_path: str = "data/training_dataset"
-    production_dataset_path: str = "data/production_dataset"
-    target_column: str = "target"
+    training_datasets_root: str = "data/training_datasets"
+    production_datasets_root: str = "data/production_datasets"
+    selected_dataset: str = "titanic_dataset"
+    target_column: str = "Survived"
     exclude_columns: List[str] = Field(default_factory=list)
+    dataset_targets: dict = Field(default_factory=dict)
 
 class Settings(BaseSettings):
     app: AppConfig = Field(default_factory=AppConfig)
