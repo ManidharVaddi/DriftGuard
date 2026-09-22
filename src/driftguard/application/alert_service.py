@@ -9,6 +9,7 @@ from typing import List, Optional
 
 from driftguard.domain.entities import Alert, AlertSeverity, DriftReport
 from driftguard.config.settings import settings
+from driftguard.infrastructure.email_notifier import EmailNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ class AlertService:
         self.storage_dir = Path(storage_dir)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.alerts_file = self.storage_dir / "alerts.jsonl"
+        self.notifier = EmailNotifier()
         self._alerts: List[Alert] = []
         self._load_alerts()
 
@@ -43,7 +45,8 @@ class AlertService:
                         drift_score=data["drift_score"],
                         created_at=data["created_at"],
                         acknowledged=data.get("acknowledged", False),
-                    )
+                        resolved=data.get("resolved", False),
+                        )
                     self._alerts.append(alert)
             logger.info("Loaded %d alerts from file", len(self._alerts))
         except Exception as e:
@@ -59,6 +62,7 @@ class AlertService:
             "drift_score": alert.drift_score,
             "created_at": alert.created_at,
             "acknowledged": alert.acknowledged,
+            "resolved": alert.resolved,
         }
         with open(self.alerts_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
@@ -85,6 +89,22 @@ class AlertService:
         else:
             severity = AlertSeverity.INFO
 
+        # Do not create a duplicate alert if an active one already exists
+        # for the same severity and similar drift score.
+        for existing in self._alerts:
+            if existing.acknowledged or existing.resolved:
+                continue
+            same_severity = existing.severity == severity
+            score_close = abs(existing.drift_score - report.drift_score) < 0.05
+            if same_severity and score_close:
+                logger.info(
+                    "Skipping duplicate alert | severity=%s | score=%.3f",
+                    severity.value,
+                    report.drift_score,
+                )
+                return existing
+
+
         alert = Alert(
             alert_id=str(uuid.uuid4()),
             severity=severity,
@@ -98,9 +118,9 @@ class AlertService:
         self._save_alert(alert)
         self._notify(alert)
         return alert
-
+    
     def _notify(self, alert: Alert) -> None:
-        """Simple local notification."""
+        """Local log + optional email notification."""
         logger.warning(
             "ALERT [%s] %s | score=%.3f | %s",
             alert.severity.value.upper(),
@@ -108,6 +128,7 @@ class AlertService:
             alert.drift_score,
             alert.message,
         )
+        self.notifier.send_alert(alert)
 
     def get_active_alerts(self) -> List[Alert]:
         """Return all alerts (newest last)."""
@@ -134,6 +155,7 @@ class AlertService:
                     drift_score=alert.drift_score,
                     created_at=alert.created_at,
                     acknowledged=True,
+                    resolved=alert.resolved,
                 )
                 new_alerts.append(updated_alert)
                 updated = True
@@ -146,6 +168,36 @@ class AlertService:
             logger.info("Alert acknowledged: %s", alert_id)
 
         return updated
+    
+    def resolve_alert(self, alert_id: str) -> bool:
+        """Mark an alert as resolved and update the file."""
+        updated = False
+        new_alerts = []
+
+        for alert in self._alerts:
+            if alert.alert_id == alert_id and not alert.resolved:
+                updated_alert = Alert(
+                    alert_id=alert.alert_id,
+                    severity=alert.severity,
+                    title=alert.title,
+                    message=alert.message,
+                    drift_score=alert.drift_score,
+                    created_at=alert.created_at,
+                    acknowledged=True,
+                    resolved=True,
+                )
+                new_alerts.append(updated_alert)
+                updated = True
+            else:
+                new_alerts.append(alert)
+
+        if updated:
+            self._alerts = new_alerts
+            self._rewrite_alerts_file()
+            logger.info("Alert resolved: %s", alert_id)
+
+        return updated
+
 
     def _rewrite_alerts_file(self) -> None:
         """Rewrite the entire alerts file with current state."""
@@ -159,6 +211,7 @@ class AlertService:
                     "drift_score": alert.drift_score,
                     "created_at": alert.created_at,
                     "acknowledged": alert.acknowledged,
+                    "resolved": alert.resolved,
                 }
                 f.write(json.dumps(record) + "\n")
 

@@ -45,7 +45,6 @@ class AlertSeverity(str, Enum):
     CRITICAL = "critical"
 @dataclass(frozen=True)
 class Alert:
-    """Represents a raised alert."""
     alert_id: str
     severity: AlertSeverity
     title: str
@@ -53,7 +52,7 @@ class Alert:
     drift_score: float
     created_at: str
     acknowledged: bool = False
-
+    resolved: bool = False
 
 
     

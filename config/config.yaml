@@ -24,7 +24,18 @@ data:
   selected_dataset: titanic_dataset
   target_column: Survived
   exclude_columns:
-  - Age
+  - Parch
   dataset_targets:
     titanic_dataset: Survived
     loan_dataset: target
+notifications:
+  email_enabled: true
+  smtp_host: smtp.gmail.com
+  smtp_port: 587
+  smtp_user: manidharbtech4@gmail.com
+  smtp_password: pnjnywvzyblpxvdl
+  from_email: manidharbtech4@gmail.com
+  to_emails:
+  - manidharbtech4@gmail.com
+  - vaddiniranjan6@gmail.com
+  - manidharspring@gmail.com

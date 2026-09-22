@@ -41,12 +41,23 @@ class DataConfig(BaseModel):
     exclude_columns: List[str] = Field(default_factory=list)
     dataset_targets: dict = Field(default_factory=dict)
 
+
+class NotificationConfig(BaseModel):
+    email_enabled: bool = False
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    from_email: str = ""
+    to_emails: List[str] = Field(default_factory=list)
+
 class Settings(BaseSettings):
     app: AppConfig = Field(default_factory=AppConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     mlflow: MLflowConfig = Field(default_factory=MLflowConfig)
     drift: DriftConfig = Field(default_factory=DriftConfig)
     data: DataConfig = Field(default_factory=DataConfig)
+    notifications: NotificationConfig = Field(default_factory=NotificationConfig)
 
     model_config = SettingsConfigDict(
         env_file=".env",

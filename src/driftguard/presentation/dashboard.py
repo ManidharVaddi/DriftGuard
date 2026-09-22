@@ -171,6 +171,19 @@ def show_main_dashboard():
     latest = monitor.get_latest_status(dataset=cfg["selected_dataset"])
     drift_detected = bool(latest and latest.get("drift_detected"))
 
+
+    from driftguard.infrastructure.model_registry import ModelRegistry
+    current_model = ModelRegistry().get_current()
+    if current_model:
+        st.info(
+            f"Current model: **{current_model['version_id']}** | "
+            f"dataset=`{current_model.get('dataset')}` | "
+            f"source=`{current_model.get('source')}` | "
+            f"created=`{str(current_model.get('created_at', ''))[:19]}`"
+        )
+    else:
+        st.caption("No registered model version yet.")
+
     st.subheader("Current Status")
 
     if latest is None:
@@ -287,8 +300,21 @@ def show_main_dashboard():
 
                         if retrain_result.triggered:
                             new_train_path = DataService().promote_production_to_training()
+
+                            from driftguard.infrastructure.model_registry import ModelRegistry
+                            registry = ModelRegistry()
+                            version = registry.register(
+                                dataset=cfg["selected_dataset"],
+                                source="retrain",
+                                mlflow_run_id=retrain_result.mlflow_run_id,
+                                metrics=retrain_result.new_metrics,
+                                drift_score=score,
+                                notes="Retrained on production data and promoted to baseline",
+                            )
+
                             st.success(retrain_result.message)
                             st.success("Production data is now the new training baseline.")
+                            st.success(f"Model registered as {version['version_id']}")
                             st.caption(f"New training file: {new_train_path}")
                             if retrain_result.mlflow_run_id:
                                 st.info(f"MLflow Run ID: `{retrain_result.mlflow_run_id}`")
@@ -347,18 +373,34 @@ def show_main_dashboard():
 
         for alert in reversed(alerts):
             color = {"critical": "red", "warning": "orange", "info": "blue"}.get(alert.severity.value, "gray")
-            status = "Acknowledged" if alert.acknowledged else "Active"
+            if alert.resolved:
+                status = "Resolved"
+            elif alert.acknowledged:
+                status = "Acknowledged"
+            else:
+                status = "Active"
             with st.expander(f"[{alert.severity.value.upper()}] {alert.title} — {status}"):
                 st.write(f"**Message:** {alert.message}")
                 st.write(f"**Drift Score:** {alert.drift_score:.3f}")
                 st.write(f"**Created:** {alert.created_at}")
                 st.code(alert.alert_id, language=None)
-                if not alert.acknowledged:
+                if not alert.acknowledged and not alert.resolved:
                     if st.button("Acknowledge Alert", key=f"ack_{alert.alert_id}"):
                         success = alerter.acknowledge_alert(alert.alert_id)
                         if success:
                             st.success("Alert acknowledged")
                             st.rerun()
+                        else:
+                            st.error("Failed to acknowledge alert")
+
+                if not alert.resolved:
+                    if st.button("Resolve Alert", key=f"resolve_{alert.alert_id}"):
+                        success = alerter.resolve_alert(alert.alert_id)
+                        if success:
+                            st.success("Alert resolved")
+                            st.rerun()
+                        else:
+                            st.error("Failed to resolve alert")
 
     st.divider()
     st.caption("DriftGuard • Authenticated Observability Dashboard")
