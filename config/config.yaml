@@ -24,7 +24,7 @@ data:
   selected_dataset: titanic_dataset
   target_column: Survived
   exclude_columns:
-  - Parch
+  - Age
   dataset_targets:
     titanic_dataset: Survived
     loan_dataset: target

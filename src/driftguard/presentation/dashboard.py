@@ -299,23 +299,40 @@ def show_main_dashboard():
                         )
 
                         if retrain_result.triggered:
-                            new_train_path = DataService().promote_production_to_training()
-
                             from driftguard.infrastructure.model_registry import ModelRegistry
+                            from driftguard.application.quality_gate import should_accept_new_model
+
                             registry = ModelRegistry()
-                            version = registry.register(
-                                dataset=cfg["selected_dataset"],
-                                source="retrain",
-                                mlflow_run_id=retrain_result.mlflow_run_id,
-                                metrics=retrain_result.new_metrics,
-                                drift_score=score,
-                                notes="Retrained on production data and promoted to baseline",
+                            current = registry.get_current()
+                            old_metrics = current.get("metrics") if current else None
+
+                            accepted, reason = should_accept_new_model(
+                                new_metrics=retrain_result.new_metrics,
+                                old_metrics=old_metrics,
+                                max_drop=0.05,
                             )
 
-                            st.success(retrain_result.message)
-                            st.success("Production data is now the new training baseline.")
-                            st.success(f"Model registered as {version['version_id']}")
-                            st.caption(f"New training file: {new_train_path}")
+                            if accepted:
+                                new_train_path = DataService().promote_production_to_training()
+                                version = registry.register(
+                                    dataset=cfg["selected_dataset"],
+                                    source="retrain",
+                                    mlflow_run_id=retrain_result.mlflow_run_id,
+                                    metrics=retrain_result.new_metrics,
+                                    drift_score=score,
+                                    notes=f"Accepted by quality gate. {reason}",
+                                )
+                                st.success(retrain_result.message)
+                                st.success("Quality gate passed.")
+                                st.success("Production data is now the new training baseline.")
+                                st.success(f"Model registered as {version['version_id']}")
+                                st.caption(f"New training file: {new_train_path}")
+                                st.caption(reason)
+                            else:
+                                st.error("Quality gate rejected the new model.")
+                                st.warning(reason)
+                                st.info("Old baseline and current model version were kept.")
+
                             if retrain_result.mlflow_run_id:
                                 st.info(f"MLflow Run ID: `{retrain_result.mlflow_run_id}`")
                         else:
