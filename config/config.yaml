@@ -21,13 +21,17 @@ monitoring:
 data:
   training_datasets_root: data/training_datasets
   production_datasets_root: data/production_datasets
-  selected_dataset: titanic_dataset
-  target_column: Survived
+  selected_task_type: classification
+  selected_dataset: wine
+  target_column: quality_label
   exclude_columns:
-  - Age
+  - residual_sugar
   dataset_targets:
-    titanic_dataset: Survived
-    loan_dataset: target
+    classification:
+      titanic: species
+      iris: species
+      wine: quality_label
+    regression: {}
 notifications:
   email_enabled: true
   smtp_host: smtp.gmail.com

@@ -1,8 +1,8 @@
-"""Application service for data-related use cases."""
+"""Application service for hierarchical training/production datasets."""
 
 import logging
 from pathlib import Path
-from typing import Tuple, List
+from typing import List, Tuple
 
 import pandas as pd
 import yaml
@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 
 def _load_data_config() -> dict:
-    """Always read the latest data settings from config.yaml."""
     config_file = Path("config/config.yaml")
     with open(config_file, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f) or {}
@@ -23,6 +22,7 @@ def _load_data_config() -> dict:
     return {
         "training_datasets_root": data.get("training_datasets_root", "data/training_datasets"),
         "production_datasets_root": data.get("production_datasets_root", "data/production_datasets"),
+        "selected_task_type": data.get("selected_task_type", "classification"),
         "selected_dataset": data.get("selected_dataset", ""),
         "target_column": data.get("target_column", "target"),
         "exclude_columns": data.get("exclude_columns", []),
@@ -31,40 +31,61 @@ def _load_data_config() -> dict:
 
 
 class DataService:
-    """Loads training and production CSVs from named dataset folders."""
+    """Loads data from data/<split>/<task_type>/<dataset_name>/."""
 
     def __init__(self, loader: DataLoader | None = None) -> None:
         self.loader = loader or DataLoader()
 
-    def list_datasets(self) -> List[str]:
-        """Return dataset folder names that exist under training_datasets."""
+    def list_task_types(self) -> List[str]:
+        return ["classification", "regression"]
+
+    def list_datasets(self, task_type: str | None = None) -> List[str]:
         cfg = _load_data_config()
-        root = Path(cfg["training_datasets_root"])
+        task = task_type or cfg["selected_task_type"]
+        root = Path(cfg["training_datasets_root"]) / task
         if not root.exists():
             return []
         names = [p.name for p in root.iterdir() if p.is_dir()]
         names.sort()
         return names
 
+    def get_selected_task_type(self) -> str:
+        cfg = _load_data_config()
+        task = (cfg["selected_task_type"] or "classification").strip().lower()
+        if task not in {"classification", "regression"}:
+            return "classification"
+        return task
+
     def get_selected_dataset(self) -> str:
         cfg = _load_data_config()
         selected = (cfg["selected_dataset"] or "").strip()
         if selected:
             return selected
-        available = self.list_datasets()
+        available = self.list_datasets(self.get_selected_task_type())
         if not available:
             raise FileNotFoundError(
-                "No dataset folders found under training_datasets. "
-                "Create a folder like training_datasets/titanic_dataset/"
+                "No dataset folders found. Expected data/training_datasets/<task_type>/<dataset_name>/"
             )
         return available[0]
 
-    def get_target_column(self, dataset_name: str | None = None) -> str:
+    def get_dataset_paths(self, task_type: str | None = None, dataset_name: str | None = None) -> dict:
         cfg = _load_data_config()
+        task = task_type or self.get_selected_task_type()
+        name = dataset_name or self.get_selected_dataset()
+        return {
+            "task_type": task,
+            "dataset": name,
+            "training_path": str(Path(cfg["training_datasets_root"]) / task / name),
+            "production_path": str(Path(cfg["production_datasets_root"]) / task / name),
+        }
+
+    def get_target_column(self, task_type: str | None = None, dataset_name: str | None = None) -> str:
+        cfg = _load_data_config()
+        task = task_type or self.get_selected_task_type()
         name = dataset_name or self.get_selected_dataset()
         mapping = cfg.get("dataset_targets") or {}
-        if name in mapping and mapping[name]:
-            return str(mapping[name])
+        if isinstance(mapping.get(task), dict) and mapping[task].get(name):
+            return str(mapping[task][name])
         return cfg["target_column"]
 
     def _get_csv_file_from_folder(self, folder_path: Path) -> Path:
@@ -74,11 +95,13 @@ class DataService:
                 "Create the folder and place a CSV file inside it."
             )
 
-        csv_files = sorted(folder_path.glob("*.csv"))
+        csv_files = sorted(
+            p for p in folder_path.glob("*.csv") if p.is_file()
+        )
         if not csv_files:
             raise FileNotFoundError(
                 f"No CSV file found inside: {folder_path}\n"
-                "Place at least one .csv file in this folder."
+                "Place the current dataset CSV here (not only under archive/)."
             )
         return csv_files[0]
 
@@ -91,59 +114,67 @@ class DataService:
             logger.info("Dropped excluded columns: %s", cols_to_drop)
         return df
 
-    def load_training_data(self, dataset_name: str | None = None) -> Tuple[Dataset, pd.DataFrame]:
-        """Load CSV from training_datasets/<dataset_name>/."""
+    def load_training_data(
+        self, task_type: str | None = None, dataset_name: str | None = None
+    ) -> Tuple[Dataset, pd.DataFrame]:
         cfg = _load_data_config()
+        task = task_type or self.get_selected_task_type()
         name = dataset_name or self.get_selected_dataset()
-        folder = Path(cfg["training_datasets_root"]) / name
+        folder = Path(cfg["training_datasets_root"]) / task / name
         csv_path = self._get_csv_file_from_folder(folder)
-        logger.info("Loading TRAINING data [%s] from: %s", name, csv_path)
+        logger.info("Loading TRAINING data [%s/%s] from: %s", task, name, csv_path)
 
-        dataset, df = self.loader.load_csv(relative_path=str(csv_path), name=f"training_{name}")
+        dataset, df = self.loader.load_csv(
+            relative_path=str(csv_path), name=f"training_{task}_{name}"
+        )
         df = self._apply_excludes(df, cfg["exclude_columns"])
         return dataset, df
 
-    def load_production_data(self, dataset_name: str | None = None) -> Tuple[Dataset, pd.DataFrame]:
-        """Load CSV from production_datasets/<dataset_name>/."""
+    def load_production_data(
+        self, task_type: str | None = None, dataset_name: str | None = None
+    ) -> Tuple[Dataset, pd.DataFrame]:
         cfg = _load_data_config()
+        task = task_type or self.get_selected_task_type()
         name = dataset_name or self.get_selected_dataset()
-        folder = Path(cfg["production_datasets_root"]) / name
+        folder = Path(cfg["production_datasets_root"]) / task / name
         csv_path = self._get_csv_file_from_folder(folder)
-        logger.info("Loading PRODUCTION data [%s] from: %s", name, csv_path)
-        dataset, df = self.loader.load_csv(relative_path=str(csv_path), name=f"production_{name}")
+        logger.info("Loading PRODUCTION data [%s/%s] from: %s", task, name, csv_path)
+
+        dataset, df = self.loader.load_csv(
+            relative_path=str(csv_path), name=f"production_{task}_{name}"
+        )
         df = self._apply_excludes(df, cfg["exclude_columns"])
         return dataset, df
-        
 
-    def promote_production_to_training(self, dataset_name: str | None = None) -> str:
-                """After retraining, production CSV becomes the new training CSV."""
-                import shutil
-                from datetime import datetime, timezone
+    def promote_production_to_training(
+        self, task_type: str | None = None, dataset_name: str | None = None
+    ) -> str:
+        import shutil
+        from datetime import datetime, timezone
 
-                cfg = _load_data_config()
-                name = dataset_name or self.get_selected_dataset()
+        cfg = _load_data_config()
+        task = task_type or self.get_selected_task_type()
+        name = dataset_name or self.get_selected_dataset()
 
-                train_folder = Path(cfg["training_datasets_root"]) / name
-                prod_folder = Path(cfg["production_datasets_root"]) / name
+        train_folder = Path(cfg["training_datasets_root"]) / task / name
+        prod_folder = Path(cfg["production_datasets_root"]) / task / name
 
-                train_csv = self._get_csv_file_from_folder(train_folder)
-                prod_csv = self._get_csv_file_from_folder(prod_folder)
+        train_csv = self._get_csv_file_from_folder(train_folder)
+        prod_csv = self._get_csv_file_from_folder(prod_folder)
 
-                archive_dir = train_folder / "archive"
-                archive_dir.mkdir(parents=True, exist_ok=True)
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-                archived = archive_dir / f"{train_csv.stem}_{stamp}{train_csv.suffix}"
-                shutil.copy2(train_csv, archived)
+        archive_dir = train_folder / "archive"
+        archive_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        archived = archive_dir / f"{train_csv.stem}_{stamp}{train_csv.suffix}"
+        shutil.copy2(train_csv, archived)
 
-                destination = train_folder / prod_csv.name
-                if train_csv.exists() and train_csv.name != prod_csv.name:
-                    train_csv.unlink()
-                shutil.copy2(prod_csv, destination)
+        destination = train_folder / prod_csv.name
+        if train_csv.exists() and train_csv.name != prod_csv.name:
+            train_csv.unlink()
+        shutil.copy2(prod_csv, destination)
 
-                logger.info(
-                    "Promoted production to training | dataset=%s | archived=%s | new_training=%s",
-                    name, archived, destination
-                )
-                return str(destination)
-                
-           
+        logger.info(
+            "Promoted production to training | %s/%s | archived=%s | new_training=%s",
+            task, name, archived, destination,
+        )
+        return str(destination)

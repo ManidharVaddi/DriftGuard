@@ -28,15 +28,25 @@ def load_current_config():
     return {
         "training_datasets_root": data.get("training_datasets_root", "data/training_datasets"),
         "production_datasets_root": data.get("production_datasets_root", "data/production_datasets"),
-        "selected_dataset": data.get("selected_dataset", ""),
-        "target_column": data.get("target_column", "target"),
+        "target_column": data.get("target_column", "species"),
         "exclude_columns": data.get("exclude_columns", []),
         "dataset_targets": data.get("dataset_targets", {}) or {},
         "threshold": config.get("drift", {}).get("threshold", 0.15),
+        "selected_task_type": data.get("selected_task_type", "classification"),
+        "selected_dataset": data.get("selected_dataset", ""),
     }
 
 
-def save_data_config(selected_dataset: str, target_column: str, exclude_columns: list) -> bool:
+
+
+
+
+def save_data_config(
+    task_type: str,
+    selected_dataset: str,
+    target_column: str,
+    exclude_columns: list,
+) -> bool:
     config_file = Path("config/config.yaml")
     try:
         with open(config_file, "r", encoding="utf-8") as f:
@@ -45,13 +55,19 @@ def save_data_config(selected_dataset: str, target_column: str, exclude_columns:
         if "data" not in config:
             config["data"] = {}
 
+        config["data"]["selected_task_type"] = task_type.strip().lower()
         config["data"]["selected_dataset"] = selected_dataset.strip()
         config["data"]["target_column"] = target_column.strip()
         config["data"]["exclude_columns"] = exclude_columns
 
         if "dataset_targets" not in config["data"] or config["data"]["dataset_targets"] is None:
             config["data"]["dataset_targets"] = {}
-        config["data"]["dataset_targets"][selected_dataset.strip()] = target_column.strip()
+
+        task_key = task_type.strip().lower()
+        if task_key not in config["data"]["dataset_targets"]:
+            config["data"]["dataset_targets"][task_key] = {}
+
+        config["data"]["dataset_targets"][task_key][selected_dataset.strip()] = target_column.strip()
 
         with open(config_file, "w", encoding="utf-8") as f:
             yaml.dump(config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
@@ -59,6 +75,12 @@ def save_data_config(selected_dataset: str, target_column: str, exclude_columns:
     except Exception as e:
         st.error(f"Error saving config: {e}")
         return False
+
+
+
+
+
+
 
 
 def show_login_page():
@@ -91,7 +113,6 @@ def show_login_page():
 def show_main_dashboard():
     cfg = load_current_config()
     data_service = DataService()
-    available_datasets = data_service.list_datasets()
 
     with st.sidebar:
         st.markdown(f"**Logged in as:** `{st.session_state.get('user_email')}`")
@@ -104,42 +125,78 @@ def show_main_dashboard():
             st.rerun()
 
         st.divider()
+
+
+
+
+
+
+
+
         st.header("Dataset Configuration")
 
-        if not available_datasets:
-            st.error("No folders found in data/training_datasets/")
-            st.stop()
+        data_service = DataService()
+        task_types = data_service.list_task_types()
+        current_task = cfg.get("selected_task_type", "classification")
+        task_index = task_types.index(current_task) if current_task in task_types else 0
 
-        current_selected = cfg["selected_dataset"]
-        default_index = 0
-        if current_selected in available_datasets:
-            default_index = available_datasets.index(current_selected)
-
-        selected_dataset = st.selectbox(
-            "Select Dataset",
-            options=available_datasets,
-            index=default_index,
-            help="This is the folder name under training_datasets and production_datasets.",
+        selected_task_type = st.selectbox(
+            "Task Type",
+            options=task_types,
+            index=task_index,
         )
 
-        default_target = cfg["dataset_targets"].get(selected_dataset, cfg["target_column"])
+        available_datasets = data_service.list_datasets(selected_task_type)
+        if not available_datasets:
+            st.error(f"No datasets under training_datasets/{selected_task_type}/")
+            st.stop()
+
+        current_dataset = cfg.get("selected_dataset", "")
+        ds_index = (
+            available_datasets.index(current_dataset)
+            if current_dataset in available_datasets
+            else 0
+        )
+        selected_dataset = st.selectbox(
+            "Dataset",
+            options=available_datasets,
+            index=ds_index,
+        )
+
+        paths = data_service.get_dataset_paths(selected_task_type, selected_dataset)
+        st.caption(f"Training: `{paths['training_path']}`")
+        st.caption(f"Production: `{paths['production_path']}`")
+
+        default_target = data_service.get_target_column(selected_task_type, selected_dataset)
         new_target = st.text_input("Target Column", value=default_target)
 
         exclude_text = st.text_input(
             "Exclude Columns (comma separated)",
-            value=", ".join(cfg["exclude_columns"]) if cfg["exclude_columns"] else "",
+            value=", ".join(cfg["exclude_columns"]) if cfg.get("exclude_columns") else "",
         )
 
         if st.button("Apply Dataset Settings", type="primary", use_container_width=True):
             exclude_list = [c.strip() for c in exclude_text.split(",") if c.strip()]
-            if save_data_config(selected_dataset, new_target, exclude_list):
+            if save_data_config(
+                selected_task_type,
+                selected_dataset,
+                new_target,
+                exclude_list,
+            ):
                 st.success("Settings saved")
                 st.rerun()
 
+
+
+
+
+
+
         st.divider()
+        st.markdown(f"**Task type:** `{selected_task_type}`")
         st.markdown(f"**Selected dataset:** `{selected_dataset}`")
-        st.markdown(f"**Training folder:** `data/training_datasets/{selected_dataset}/`")
-        st.markdown(f"**Production folder:** `data/production_datasets/{selected_dataset}/`")
+        st.markdown(f"**Training folder:** `{paths['training_path']}`")
+        st.markdown(f"**Production folder:** `{paths['production_path']}`")
         st.markdown(f"**Target:** `{new_target}`")
 
         st.divider()

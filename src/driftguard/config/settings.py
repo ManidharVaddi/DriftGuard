@@ -36,8 +36,9 @@ class DriftConfig(BaseModel):
 class DataConfig(BaseModel):
     training_datasets_root: str = "data/training_datasets"
     production_datasets_root: str = "data/production_datasets"
-    selected_dataset: str = "titanic_dataset"
-    target_column: str = "Survived"
+    selected_task_type: str = "classification"
+    selected_dataset: str = "iris"
+    target_column: str = "species"
     exclude_columns: List[str] = Field(default_factory=list)
     dataset_targets: dict = Field(default_factory=dict)
 
