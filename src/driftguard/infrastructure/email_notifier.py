@@ -1,6 +1,7 @@
 """Email notifier for DriftGuard alerts."""
 
 import logging
+import os
 import smtplib
 from email.message import EmailMessage
 from typing import List
@@ -26,8 +27,13 @@ class EmailNotifier:
             f"Alert ID: {alert.alert_id}\n"
         )
 
+        # Email off → only log (safe for local / public demo)
         if not settings.notifications.email_enabled:
-            logger.warning("EMAIL NOT SENT (disabled) | %s | recipients=%s", subject, recipients)
+            logger.warning(
+                "EMAIL NOT SENT (disabled) | %s | recipients=%s",
+                subject,
+                recipients,
+            )
             logger.warning("EMAIL BODY:\n%s", body)
             return False
 
@@ -37,6 +43,14 @@ class EmailNotifier:
 
         if not settings.notifications.from_email:
             logger.error("Email enabled but from_email is empty")
+            return False
+
+        # Password from environment only (professional)
+        smtp_password = os.getenv("DRIFTGUARD_SMTP_PASSWORD", "").strip()
+        if not smtp_password:
+            logger.error(
+                "Email enabled but DRIFTGUARD_SMTP_PASSWORD is not set in environment"
+            )
             return False
 
         msg = EmailMessage()
@@ -55,11 +69,15 @@ class EmailNotifier:
                 if settings.notifications.smtp_user:
                     server.login(
                         settings.notifications.smtp_user,
-                        settings.notifications.smtp_password,
+                        smtp_password,
                     )
                 server.send_message(msg)
 
-            logger.info("Alert email sent | to=%s | severity=%s", recipients, alert.severity.value)
+            logger.info(
+                "Alert email sent | to=%s | severity=%s",
+                recipients,
+                alert.severity.value,
+            )
             return True
         except Exception as exc:
             logger.exception("Failed to send alert email: %s", exc)

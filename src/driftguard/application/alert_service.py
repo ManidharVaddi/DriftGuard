@@ -74,10 +74,11 @@ class AlertService:
         critical_threshold = settings.drift.critical_threshold
         critical_features = settings.drift.critical_features_drifted
 
-        if not report.drift_detected and report.drift_score < threshold:
+                # Alert only when final drift decision is True
+        if not report.drift_detected:
             logger.info(
-                "No alert needed | score=%.3f < threshold=%.3f",
-                report.drift_score, threshold
+                "No alert needed | drift_detected=False | score=%.3f",
+                report.drift_score,
             )
             return None
 

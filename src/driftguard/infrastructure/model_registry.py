@@ -34,6 +34,7 @@ class ModelRegistry:
         metrics: Optional[Dict[str, float]] = None,
         drift_score: Optional[float] = None,
         notes: str = "",
+        model_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Register a new model version and mark it as current.
@@ -54,6 +55,7 @@ class ModelRegistry:
             "metrics": metrics or {},
             "drift_score": drift_score,
             "notes": notes,
+            "model_path": model_path,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 

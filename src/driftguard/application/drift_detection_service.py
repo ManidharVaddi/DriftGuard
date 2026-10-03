@@ -1,13 +1,10 @@
-"""Drift detection using Evidently. Dashboard must match the HTML report."""
+"""Application service for data drift detection using Evidently."""
 
 import logging
 from pathlib import Path
 from typing import Dict, Optional
 
 import pandas as pd
-from evidently.metric_preset import DataDriftPreset
-from evidently.pipeline.column_mapping import ColumnMapping
-from evidently.report import Report
 
 from driftguard.domain.entities import DriftReport
 from driftguard.config.settings import settings
@@ -16,86 +13,166 @@ logger = logging.getLogger(__name__)
 
 
 class DriftDetectionService:
+    """Compare reference (training) vs current (production) data for drift."""
+
     def __init__(self, threshold: Optional[float] = None) -> None:
-        self.threshold = threshold if threshold is not None else settings.drift.threshold
+        self.threshold = float(
+            threshold if threshold is not None else settings.drift.threshold
+        )
 
     def detect(
         self,
         reference: pd.DataFrame,
         current: pd.DataFrame,
-        target_column: str | None = None,
         generate_report: bool = True,
         report_output_dir: str = "reports",
+        target_column: str | None = None,
     ) -> DriftReport:
-        if target_column is None:
-            from driftguard.application.data_service import DataService
-            target_column = DataService().get_target_column()
+        """
+        Run data drift detection.
 
-        if reference.empty or current.empty:
-            raise ValueError("Reference and current DataFrames must not be empty")
+        Final drift decision is True if ANY of these hold:
+        1) Evidently overall dataset drift is True
+        2) overall drift score >= threshold
+        3) drifted feature count >= min_drifted_features
+        """
+        if reference is None or current is None or reference.empty or current.empty:
+            raise ValueError("Reference and current data must be non-empty DataFrames")
 
-        feature_columns = [c for c in reference.columns if c != target_column]
-        if not feature_columns:
-            raise ValueError("No feature columns left after excluding the target")
+        target_col = target_column or settings.data.target_column
+        exclude_cols = set(settings.data.exclude_columns or [])
+        if target_col:
+            exclude_cols.add(target_col)
+
+        ref = reference.copy()
+        cur = current.copy()
+
+        common_cols = [c for c in ref.columns if c in cur.columns]
+        if not common_cols:
+            raise ValueError("No common columns between reference and current data")
+
+        ref = ref[common_cols]
+        cur = cur[common_cols]
+
+        feature_cols = [c for c in common_cols if c not in exclude_cols]
+        if not feature_cols:
+            raise ValueError("No feature columns left after applying excludes/target")
+
+        ref_features = ref[feature_cols]
+        cur_features = cur[feature_cols]
+
+        from evidently.report import Report
+        from evidently.metric_preset import DataDriftPreset
+        from evidently import ColumnMapping
 
         column_mapping = ColumnMapping()
-        column_mapping.target = target_column if target_column in reference.columns else None
+        column_mapping.target = None
         column_mapping.prediction = None
         column_mapping.numerical_features = [
-            c for c in feature_columns if pd.api.types.is_numeric_dtype(reference[c])
+            c for c in feature_cols if pd.api.types.is_numeric_dtype(ref_features[c])
         ]
         column_mapping.categorical_features = [
-            c for c in feature_columns if c not in column_mapping.numerical_features
+            c for c in feature_cols if c not in column_mapping.numerical_features
         ]
 
         report = Report(metrics=[DataDriftPreset()])
         report.run(
-            reference_data=reference,
-            current_data=current,
+            reference_data=ref_features,
+            current_data=cur_features,
             column_mapping=column_mapping,
         )
 
-        payload = report.as_dict()
-        drift_detected = False
-        drift_score = 0.0
-        n_features_drifted = 0
+        result = report.as_dict()
         feature_drift_scores: Dict[str, float] = {}
+        evidently_flag = False
+        drift_score = 0.0
 
-        for metric in payload.get("metrics", []):
-            metric_name = metric.get("metric") or metric.get("metric_name") or ""
-            result = metric.get("result") or {}
+        metrics = result.get("metrics", []) if isinstance(result, dict) else []
+        for metric in metrics:
+            metric_result = metric.get("result", {}) if isinstance(metric, dict) else {}
 
-            if metric_name in ("DatasetDriftMetric", "DataDriftPreset"):
-                if "dataset_drift" in result:
-                    drift_detected = bool(result.get("dataset_drift"))
-                if result.get("share_of_drifted_columns") is not None:
-                    drift_score = float(result.get("share_of_drifted_columns") or 0.0)
-                if result.get("number_of_drifted_columns") is not None:
-                    n_features_drifted = int(result.get("number_of_drifted_columns") or 0)
+            if "dataset_drift" in metric_result:
+                evidently_flag = bool(metric_result.get("dataset_drift", False))
 
-            drift_by_columns = result.get("drift_by_columns") or {}
-            for col, info in drift_by_columns.items():
-                if not isinstance(info, dict):
-                    continue
-                score = info.get("drift_score")
-                if score is None:
-                    score = info.get("p_value")
-                if score is not None:
-                    feature_drift_scores[col] = float(score)
+            share = metric_result.get("share_of_drifted_columns")
+            if share is not None:
+                try:
+                    drift_score = max(drift_score, float(share))
+                except (TypeError, ValueError):
+                    pass
 
-        # If DatasetDriftMetric was missing, derive from per-column flags only
-        if n_features_drifted == 0 and feature_drift_scores:
-            drifted_cols = []
-            for metric in payload.get("metrics", []):
-                result = metric.get("result") or {}
-                for col, info in (result.get("drift_by_columns") or {}).items():
-                    if isinstance(info, dict) and info.get("drift_detected"):
-                        drifted_cols.append(col)
-            if drifted_cols:
-                n_features_drifted = len(set(drifted_cols))
-                n_total = max(len(feature_columns), 1)
-                drift_score = n_features_drifted / n_total
-                drift_detected = drift_score >= self.threshold
+            drift_by_columns = metric_result.get("drift_by_columns") or {}
+            if isinstance(drift_by_columns, dict):
+                for col_name, col_info in drift_by_columns.items():
+                    if not isinstance(col_info, dict):
+                        continue
+                    score = col_info.get("drift_score")
+                    if score is None:
+                        score = 1.0 if col_info.get("drift_detected") else 0.0
+                    try:
+                        feature_drift_scores[str(col_name)] = float(score)
+                    except (TypeError, ValueError):
+                        continue
+
+        if feature_drift_scores and drift_score <= 0:
+            drift_score = sum(feature_drift_scores.values()) / len(feature_drift_scores)
+
+        threshold = float(self.threshold)
+        min_feats = int(getattr(settings.drift, "min_drifted_features", 3))
+
+        n_features_drifted = sum(
+            1 for s in feature_drift_scores.values() if s >= threshold
+        )
+
+
+
+
+
+
+
+
+
+        threshold = float(self.threshold)
+        min_feats = int(getattr(settings.drift, "min_drifted_features", 3))
+
+        n_features_drifted = sum(
+            1 for s in feature_drift_scores.values() if s >= threshold
+        )
+
+        # Primary rule: threshold / Evidently
+        # Secondary: many features drifted
+        drift_detected = bool(
+            evidently_flag
+            or (drift_score >= threshold)
+            or (n_features_drifted >= min_feats)
+        )
+
+        # Retrain recommendation is stricter: threshold must be crossed
+        # (used by dashboard; detection flag can still warn)
+        retrain_recommended = bool(
+            evidently_flag or (drift_score >= threshold)
+        )
+
+        summary = (
+            f"Drift detected: {drift_detected} | "
+            f"retrain_recommended: {retrain_recommended} | "
+            f"score={drift_score:.3f} | "
+            f"features drifted={n_features_drifted} | "
+            f"threshold={threshold} | "
+            f"evidently={evidently_flag}"
+        )
+
+
+
+
+
+
+
+
+
+
+
+
 
         report_path = None
         if generate_report:
@@ -108,12 +185,14 @@ class DriftDetectionService:
             f"Drift detected: {drift_detected} | "
             f"score={drift_score:.3f} | "
             f"features drifted={n_features_drifted} | "
-            f"threshold={self.threshold}"
+            f"threshold={threshold} | "
+            f"min_features={min_feats} | "
+            f"evidently={evidently_flag}"
         )
         logger.info(summary)
 
         return DriftReport(
-            drift_detected=bool(drift_detected),
+            drift_detected=drift_detected,
             drift_score=float(drift_score),
             n_features_drifted=int(n_features_drifted),
             feature_drift_scores=feature_drift_scores,

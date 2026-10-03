@@ -85,6 +85,7 @@ def save_data_config(
 
 def show_login_page():
     st.title("DriftGuard Login")
+    st.caption("Demo login: `demo@driftguard.local`")
     st.markdown("### Access Restricted")
     st.write("Only authorized users can access this platform.")
 
@@ -183,7 +184,11 @@ def show_main_dashboard():
                 new_target,
                 exclude_list,
             ):
-                st.success("Settings saved")
+                st.session_state["awaiting_detection"] = True
+                st.session_state["active_status_key"] = (
+                    f"{selected_task_type}/{selected_dataset}"
+                )
+                st.success("Settings saved. Click Run Drift Detection.")
                 st.rerun()
 
 
@@ -209,9 +214,20 @@ def show_main_dashboard():
                     settings_module.settings = Settings.from_yaml()
                     pipeline = PipelineService()
                     result = pipeline.run_drift_detection()
+
+
+
                     if result.success:
+                        st.session_state["awaiting_detection"] = False
+                        st.session_state["active_status_key"] = (
+                            f"{selected_task_type}/{selected_dataset}"
+                        )
                         st.success(result.message)
                         st.rerun()
+
+
+
+
                     else:
                         st.error(result.message)
                 except Exception as e:
@@ -225,7 +241,19 @@ def show_main_dashboard():
 
     monitor = MonitoringService()
     alerter = AlertService()
-    latest = monitor.get_latest_status(dataset=cfg["selected_dataset"])
+
+    status_key = (
+        f"{cfg.get('selected_task_type', 'classification')}/"
+        f"{cfg.get('selected_dataset', '')}"
+    )
+    awaiting = st.session_state.get("awaiting_detection", False)
+    active_key = st.session_state.get("active_status_key")
+
+    if awaiting or active_key != status_key:
+        latest = None
+    else:
+        latest = monitor.get_latest_status(dataset=cfg["selected_dataset"])
+
     drift_detected = bool(latest and latest.get("drift_detected"))
 
 
@@ -309,12 +337,18 @@ def show_main_dashboard():
         col1, col2 = st.columns(2)
 
         with col1:
+            score_now = float(latest.get("drift_score", 0))
+            retrain_allowed = bool(drift_detected and score_now >= float(cfg["threshold"]))
+
             retrain_clicked = st.button(
                 "Retrain Model",
                 type="primary",
                 use_container_width=True,
-                disabled=not drift_detected,
+                disabled=not retrain_allowed,
             )
+            if drift_detected and not retrain_allowed:
+                st.caption("Drift flag is on, but score is under threshold — retrain is not required.")
+        
 
             if retrain_clicked:
                 with st.spinner("Retraining model on production data..."):
@@ -365,8 +399,8 @@ def show_main_dashboard():
 
                             accepted, reason = should_accept_new_model(
                                 new_metrics=retrain_result.new_metrics,
-                                old_metrics=old_metrics,
-                                max_drop=0.05,
+                                old_metrics_on_same_data=old_metrics,
+                                max_drop=0.0,
                             )
 
                             if accepted:

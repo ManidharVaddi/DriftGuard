@@ -16,11 +16,13 @@ class AuthStore:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        self.ensure_demo_users()
 
     def _get_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
+
 
     def _init_db(self) -> None:
         """Create the allowed_users table if it does not exist."""
@@ -58,6 +60,20 @@ class AuthStore:
         except sqlite3.IntegrityError:
             logger.warning("User already exists: %s", email)
             return False
+        
+    def ensure_demo_users(self) -> None:
+        """Create demo login users if they do not already exist."""
+        demo_users = [
+            {"email": "demo@driftguard.local", "name": "Demo User", "role": "head"},
+            {"email": "junior@driftguard.local", "name": "Junior Demo", "role": "junior"},
+        ]
+        for user in demo_users:
+            if not self.is_allowed(user["email"]):
+                self.add_user(
+                    email=user["email"],
+                    name=user["name"],
+                    role=user["role"],
+                )
 
     def is_allowed(self, email: str) -> bool:
         """Check if an email is allowed to log in."""

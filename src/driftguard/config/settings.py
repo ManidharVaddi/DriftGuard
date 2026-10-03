@@ -28,6 +28,7 @@ class MLflowConfig(BaseModel):
 
 class DriftConfig(BaseModel):
     threshold: float = Field(0.15, ge=0.0, le=1.0)
+    min_drifted_features: int = 3
     warning_threshold: float = Field(0.30, ge=0.0, le=1.0)
     critical_threshold: float = Field(0.50, ge=0.0, le=1.0)
     critical_features_drifted: int = Field(5, ge=1)
