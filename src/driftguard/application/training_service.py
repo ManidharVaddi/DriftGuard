@@ -1,89 +1,83 @@
 """Application service for model training."""
 
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, f1_score, classification_report
+from sklearn.preprocessing import LabelEncoder
 
 logger = logging.getLogger(__name__)
 
 
 class TrainingService:
-    """Trains classification models on feature-engineered data."""
+    """Train a classification model and return metrics."""
 
-    def __init__(
-        self,
-        test_size: float = 0.2,
-        random_state: int = 42,
-        model_type: str = "random_forest",
-    ) -> None:
-        """
-        Args:
-            test_size: Fraction of data used for evaluation.
-            random_state: Ensures reproducibility.
-            model_type: One of "random_forest", "xgboost", "lightgbm".
-        """
+    def __init__(self, test_size: float = 0.2, random_state: int = 42) -> None:
         self.test_size = test_size
         self.random_state = random_state
-        self.model_type = model_type
-        self.model: Optional[Any] = None
-        self.metrics_: Dict[str, float] = {}
-
-    def _get_model(self):
-        """Return an untrained model instance based on model_type."""
-        if self.model_type == "random_forest":
-            return RandomForestClassifier(
-                n_estimators=100,
-                random_state=self.random_state,
-                n_jobs=-1,
-            )
-        elif self.model_type == "xgboost":
-            from xgboost import XGBClassifier
-            return XGBClassifier(
-                n_estimators=100,
-                random_state=self.random_state,
-                eval_metric="logloss",
-                use_label_encoder=False,
-            )
-        elif self.model_type == "lightgbm":
-            from lightgbm import LGBMClassifier
-            return LGBMClassifier(
-                n_estimators=100,
-                random_state=self.random_state,
-            )
-        else:
-            raise ValueError(
-                f"Unsupported model_type: {self.model_type}. "
-                "Choose from 'random_forest', 'xgboost', 'lightgbm'."
-            )
-
 
     def train(
-    self,
-    df: pd.DataFrame,
-    target_column: str | None = None,          # changed: now optional
-         ) -> Tuple[Any, Dict[str, float]]:
+        self,
+        df: pd.DataFrame,
+        target_column: str,
+    ) -> Tuple[object, Dict[str, float]]:
         """
-        Train a model and return it together with evaluation metrics.
+        Train on df and return (model, metrics).
+
+        Supports:
+        - numeric targets (0/1, etc.)
+        - string targets (Iris species, etc.) via LabelEncoder
         """
-    # added: if user does not pass target_column, take it from config
-        if target_column is None:
-            from driftguard.config.settings import settings
-            target_column = settings.data.target_column
+        if df is None or df.empty:
+            raise ValueError("Training dataframe is empty")
 
         if target_column not in df.columns:
-            raise ValueError(f"Target column '{target_column}' not found in DataFrame")
+            raise ValueError(
+                f"Target column '{target_column}' not found. "
+                f"Available columns: {list(df.columns)}"
+            )
 
-        X = df.drop(columns=[target_column])
-        y = df[target_column]
+        data = df.copy()
+        data = data.dropna(subset=[target_column])
+        if data.empty:
+            raise ValueError(
+                f"No rows left after dropping NA in target '{target_column}'. "
+                "Check target column name and values."
+            )
 
-        # rest of the method stays the same...
+        y_raw = data[target_column]
+        X = data.drop(columns=[target_column])
+
+        # Encode non-numeric labels (Iris species, etc.)
+        self.label_encoder = None
+        if pd.api.types.is_numeric_dtype(y_raw):
+            y = y_raw
+        else:
+            self.label_encoder = LabelEncoder()
+            y = pd.Series(
+                self.label_encoder.fit_transform(y_raw.astype(str)),
+                index=y_raw.index,
+            )
+
+        # Simple feature encoding
         X = pd.get_dummies(X, drop_first=True)
+        X = X.fillna(0)
 
-        use_stratify = y.nunique() > 1 and len(y) >= y.nunique() * 2
+        if len(X) == 0:
+            raise ValueError("Feature matrix is empty after preprocessing")
+
+        if len(X) < 5:
+            raise ValueError(
+                f"Not enough rows to train (n_samples={len(X)}). Need at least 5."
+            )
+
+        n_classes = int(pd.Series(y).nunique())
+        use_stratify = n_classes > 1 and all(
+            pd.Series(y).value_counts() >= 2
+        )
 
         X_train, X_test, y_train, y_test = train_test_split(
             X,
@@ -93,27 +87,32 @@ class TrainingService:
             stratify=y if use_stratify else None,
         )
 
-        model = self._get_model()
-        logger.info("Training %s model...", self.model_type)
+        if len(X_train) == 0 or len(X_test) == 0:
+            raise ValueError(
+                f"Train/test split produced empty set "
+                f"(n_samples={len(X)}, test_size={self.test_size})"
+            )
+
+        model = RandomForestClassifier(
+            n_estimators=100,
+            random_state=self.random_state,
+        )
         model.fit(X_train, y_train)
 
         y_pred = model.predict(X_test)
-
         metrics = {
             "accuracy": float(accuracy_score(y_test, y_pred)),
             "f1_score": float(f1_score(y_test, y_pred, average="weighted")),
+            "n_samples": float(len(X)),
+            "n_features": float(X.shape[1]),
+            "n_classes": float(n_classes),
         }
 
-        self.model = model
-        self.metrics_ = metrics
-
         logger.info(
-            "Training complete | model=%s | accuracy=%.4f | f1_score=%.4f",
-            self.model_type,
+            "Training finished | accuracy=%.4f | f1=%.4f | n_samples=%d | classes=%d",
             metrics["accuracy"],
             metrics["f1_score"],
+            len(X),
+            n_classes,
         )
-
         return model, metrics
-
-        

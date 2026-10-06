@@ -23,12 +23,11 @@ data:
   training_datasets_root: data/training_datasets
   production_datasets_root: data/production_datasets
   selected_task_type: classification
-  selected_dataset: wine
-  target_column: quality_label
+  selected_dataset: loan
+  target_column: approved
   exclude_columns: []
   dataset_targets:
     classification:
-      titanic: species
       iris: species
       wine: quality_label
       loan: approved

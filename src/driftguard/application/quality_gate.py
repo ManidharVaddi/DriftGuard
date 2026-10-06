@@ -8,10 +8,15 @@ def should_accept_new_model(
     old_metrics_on_same_data: Optional[Dict[str, float]] = None,
     max_drop: float = 0.0,
 ) -> Tuple[bool, str]:
+    """
+    Accept new model if:
+    - it has metrics, and
+    - there is no previous model, or
+    - new model is not worse than previous model on comparable metrics.
+    """
     if not new_metrics:
         return False, "Rejected: new model has no metrics"
 
-    # First model ever -> always accept
     if not old_metrics_on_same_data:
         return True, "Accepted: no previous model metrics; first model"
 
