@@ -23,15 +23,18 @@ data:
   training_datasets_root: data/training_datasets
   production_datasets_root: data/production_datasets
   selected_task_type: classification
-  selected_dataset: loan
-  target_column: approved
+  selected_dataset: iris
+  target_column: species
   exclude_columns: []
   dataset_targets:
     classification:
       iris: species
       wine: quality_label
       loan: approved
-    regression: {}
+    regression:
+      california_housing_subset: price
+      car_price: price
+      student_score: final_score
 notifications:
   email_enabled: false
   smtp_host: smtp.gmail.com

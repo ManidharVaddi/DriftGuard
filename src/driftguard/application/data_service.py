@@ -7,8 +7,8 @@ from typing import List, Tuple
 import pandas as pd
 import yaml
 
-from driftguard.domain.entities import Dataset
-from driftguard.infrastructure.data_loader import DataLoader
+from src.driftguard.domain.entities import Dataset
+from src.driftguard.infrastructure.data_loader import DataLoader
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,10 @@ class DataService:
             return str(mapping[task][name])
         return cfg["target_column"]
 
+
+
+    
+
     def _get_csv_file_from_folder(self, folder_path: Path) -> Path:
         if not folder_path.exists():
             raise FileNotFoundError(
@@ -95,8 +99,20 @@ class DataService:
                 "Create the folder and place a CSV file inside it."
             )
 
+        # Prefer a stable current file if present
+        preferred = folder_path / "current.csv"
+        if preferred.exists() and preferred.is_file():
+            return preferred
+
+        # Only top-level CSVs (ignore archive/)
         csv_files = sorted(
-            p for p in folder_path.glob("*.csv") if p.is_file()
+            [
+                p
+                for p in folder_path.iterdir()
+                if p.is_file() and p.suffix.lower() == ".csv"
+            ],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
         )
         if not csv_files:
             raise FileNotFoundError(
@@ -104,6 +120,10 @@ class DataService:
                 "Place the current dataset CSV here (not only under archive/)."
             )
         return csv_files[0]
+
+
+
+
 
     def _apply_excludes(self, df: pd.DataFrame, exclude_cols: list) -> pd.DataFrame:
         if not exclude_cols:
@@ -158,23 +178,37 @@ class DataService:
 
         train_folder = Path(cfg["training_datasets_root"]) / task / name
         prod_folder = Path(cfg["production_datasets_root"]) / task / name
+        train_folder.mkdir(parents=True, exist_ok=True)
 
-        train_csv = self._get_csv_file_from_folder(train_folder)
         prod_csv = self._get_csv_file_from_folder(prod_folder)
 
+        # Archive every existing top-level training CSV
         archive_dir = train_folder / "archive"
         archive_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        archived = archive_dir / f"{train_csv.stem}_{stamp}{train_csv.suffix}"
-        shutil.copy2(train_csv, archived)
 
-        destination = train_folder / prod_csv.name
-        if train_csv.exists() and train_csv.name != prod_csv.name:
-            train_csv.unlink()
+        for old in list(train_folder.glob("*.csv")):
+            if old.is_file():
+                archived = archive_dir / f"{old.stem}_{stamp}{old.suffix}"
+                shutil.move(str(old), str(archived))
+                logger.info("Archived training file: %s", archived)
+
+        # Always write a stable current training baseline
+        destination = train_folder / "current.csv"
         shutil.copy2(prod_csv, destination)
 
+        # Verify files match in size
+        if destination.stat().st_size != prod_csv.stat().st_size:
+            raise RuntimeError(
+                "Promote verification failed: training current.csv size "
+                "does not match production CSV size"
+            )
+
         logger.info(
-            "Promoted production to training | %s/%s | archived=%s | new_training=%s",
-            task, name, archived, destination,
+            "Promoted production -> training | %s/%s | src=%s | dest=%s",
+            task,
+            name,
+            prod_csv,
+            destination,
         )
         return str(destination)

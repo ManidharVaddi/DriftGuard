@@ -1,0 +1,294 @@
+{
+  "current_version": "v17",
+  "versions": [
+    {
+      "version_id": "v1",
+      "dataset": "titanic_dataset",
+      "source": "retrain",
+      "mlflow_run_id": "f5bdc85e92de42bf8b9387eef6097c5c",
+      "metrics": {
+        "accuracy": 0.5373134328358209,
+        "f1_score": 0.5341962989901157
+      },
+      "drift_score": 0.9166666666666666,
+      "notes": "Retrained on production data and promoted to baseline",
+      "created_at": "2026-09-20T13:42:44.414612+00:00"
+    },
+    {
+      "version_id": "v2",
+      "dataset": "titanic_dataset",
+      "source": "retrain",
+      "mlflow_run_id": "68a7ff28cad64617a74901eec888c15c",
+      "metrics": {
+        "accuracy": 0.5970149253731343,
+        "f1_score": 0.5943000023462297
+      },
+      "drift_score": 0.9090909090909091,
+      "notes": "Retrained on production data and promoted to baseline",
+      "created_at": "2026-09-21T14:24:10.888223+00:00"
+    },
+    {
+      "version_id": "v3",
+      "dataset": "titanic_dataset",
+      "source": "retrain",
+      "mlflow_run_id": "d83a5a24a1954833b46bbab4076aa8f6",
+      "metrics": {
+        "accuracy": 0.5970149253731343,
+        "f1_score": 0.5943000023462297
+      },
+      "drift_score": 0.9090909090909091,
+      "notes": "Retrained on production data and promoted to baseline",
+      "created_at": "2026-09-21T14:25:13.702812+00:00"
+    },
+    {
+      "version_id": "v4",
+      "dataset": "titanic_dataset",
+      "source": "retrain",
+      "mlflow_run_id": "8dd6d31beec34573b795c1c7fcc9d848",
+      "metrics": {
+        "accuracy": 0.6493506493506493,
+        "f1_score": 0.649232286700641
+      },
+      "drift_score": 0.9090909090909091,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.5943 -> 0.6492",
+      "created_at": "2026-09-23T12:51:03.323900+00:00"
+    },
+    {
+      "version_id": "v5",
+      "dataset": "iris",
+      "source": "retrain",
+      "mlflow_run_id": "588f7d82b93c4b49a01de0f082ec83bc",
+      "metrics": {
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 0.75,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.6492 -> 0.9333",
+      "model_path": null,
+      "created_at": "2026-10-06T12:37:30.465520+00:00"
+    },
+    {
+      "version_id": "v6",
+      "dataset": "iris",
+      "source": "retrain",
+      "mlflow_run_id": "92912d4bb0e54b25b0eca8eaa75b06a6",
+      "metrics": {
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 1.0,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9333",
+      "model_path": null,
+      "created_at": "2026-10-06T12:39:25.995129+00:00"
+    },
+    {
+      "version_id": "v7",
+      "dataset": "loan",
+      "source": "retrain",
+      "mlflow_run_id": "d1c516342ce745e1a3a68b9cf77fc27e",
+      "metrics": {
+        "accuracy": 0.9743589743589743,
+        "f1_score": 0.9746298984034834,
+        "n_samples": 192.0,
+        "n_features": 6.0,
+        "n_classes": 2.0
+      },
+      "drift_score": 0.5,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9746",
+      "model_path": null,
+      "created_at": "2026-10-06T12:45:49.787628+00:00"
+    },
+    {
+      "version_id": "v8",
+      "dataset": "iris",
+      "source": "retrain",
+      "mlflow_run_id": "1592ce79b5ee4e908034cf2f76582415",
+      "metrics": {
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 0.75,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9333",
+      "model_path": null,
+      "created_at": "2026-10-10T09:12:14.219248+00:00"
+    },
+    {
+      "version_id": "v9",
+      "dataset": "iris",
+      "source": "retrain",
+      "mlflow_run_id": "fb5effa87a42410da830a3d20a83e892",
+      "metrics": {
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 0.75,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9333",
+      "model_path": null,
+      "created_at": "2026-10-10T09:20:59.516866+00:00"
+    },
+    {
+      "version_id": "v10",
+      "dataset": "iris",
+      "source": "retrain",
+      "mlflow_run_id": "d20bedcfeee5484b9f9b7eb5a06e6fd0",
+      "metrics": {
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 0.75,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9333",
+      "model_path": null,
+      "created_at": "2026-10-23T09:31:44.362610+00:00"
+    },
+    {
+      "version_id": "v11",
+      "dataset": "student_score",
+      "task_type": "regression",
+      "source": "test",
+      "mlflow_run_id": null,
+      "metrics": {
+        "r2_score": 0.9
+      },
+      "drift_score": null,
+      "notes": "",
+      "model_path": null,
+      "artifact_path": null,
+      "created_at": "2026-12-09T13:45:50.555147+00:00"
+    },
+    {
+      "version_id": "v12",
+      "dataset": "student_score",
+      "task_type": "regression",
+      "source": "test",
+      "mlflow_run_id": null,
+      "metrics": {
+        "r2_score": 0.99
+      },
+      "drift_score": null,
+      "notes": "",
+      "model_path": null,
+      "artifact_path": null,
+      "created_at": "2026-12-10T13:48:32.771409+00:00"
+    },
+    {
+      "version_id": "v13",
+      "dataset": "student_score",
+      "task_type": "regression",
+      "source": "test",
+      "mlflow_run_id": null,
+      "metrics": {
+        "task_type": 1.0,
+        "rmse": 0.5354926225973706,
+        "mae": 0.3942401960784321,
+        "r2_score": 0.9981218194756858,
+        "n_samples": 166.0,
+        "n_features": 5.0
+      },
+      "drift_score": null,
+      "notes": "",
+      "model_path": "D:\\DriftGuard\\models\\regression\\student_score\\v13.joblib",
+      "artifact_path": "D:\\DriftGuard\\models\\regression\\student_score\\v13.joblib",
+      "created_at": "2026-12-10T13:49:09.648728+00:00"
+    },
+    {
+      "version_id": "v14",
+      "dataset": "iris",
+      "task_type": "classification",
+      "source": "retrain",
+      "mlflow_run_id": "0063d5ceccfa43b69d5632cb8065ef69",
+      "metrics": {
+        "task_type": 0.0,
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 0.75,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9333",
+      "model_path": "D:\\DriftGuard\\models\\classification\\iris\\v14.joblib",
+      "artifact_path": "D:\\DriftGuard\\models\\classification\\iris\\v14.joblib",
+      "created_at": "2026-12-10T13:58:29.842396+00:00"
+    },
+    {
+      "version_id": "v15",
+      "dataset": "student_score",
+      "task_type": "regression",
+      "source": "retrain",
+      "mlflow_run_id": "457fcb9088884468b8b2ad646a41ad6b",
+      "metrics": {
+        "task_type": 1.0,
+        "rmse": 0.589456092473142,
+        "mae": 0.4834652777777781,
+        "r2_score": 0.998349352253389,
+        "n_samples": 116.0,
+        "n_features": 5.0
+      },
+      "drift_score": 1.0,
+      "notes": "Accepted by quality gate. Accepted: r2_score 0.9981 -> 0.9983",
+      "model_path": "D:\\DriftGuard\\models\\regression\\student_score\\v15.joblib",
+      "artifact_path": "D:\\DriftGuard\\models\\regression\\student_score\\v15.joblib",
+      "created_at": "2026-12-14T09:11:04.574500+00:00"
+    },
+    {
+      "version_id": "v16",
+      "dataset": "car_price",
+      "task_type": "regression",
+      "source": "retrain",
+      "mlflow_run_id": "b3a2730e81564e2397252620c04f756c",
+      "metrics": {
+        "task_type": 1.0,
+        "rmse": 26741.201156259118,
+        "mae": 19841.250000000015,
+        "r2_score": 0.9960644066259912,
+        "n_samples": 158.0,
+        "n_features": 5.0
+      },
+      "drift_score": 1.0,
+      "notes": "Accepted by quality gate. Accepted: no previous model metrics; first model",
+      "model_path": "D:\\DriftGuard\\models\\regression\\car_price\\v16.joblib",
+      "artifact_path": "D:\\DriftGuard\\models\\regression\\car_price\\v16.joblib",
+      "created_at": "2026-12-14T09:14:10.241504+00:00"
+    },
+    {
+      "version_id": "v17",
+      "dataset": "iris",
+      "task_type": "classification",
+      "source": "retrain",
+      "mlflow_run_id": "a65f9a454d454501999f15fc916e7781",
+      "metrics": {
+        "task_type": 0.0,
+        "accuracy": 0.9333333333333333,
+        "f1_score": 0.9333333333333333,
+        "n_samples": 146.0,
+        "n_features": 4.0,
+        "n_classes": 3.0
+      },
+      "drift_score": 0.75,
+      "notes": "Accepted by quality gate. Accepted: f1_score 0.9333 -> 0.9333",
+      "model_path": "D:\\DriftGuard\\models\\classification\\iris\\v17.joblib",
+      "artifact_path": "D:\\DriftGuard\\models\\classification\\iris\\v17.joblib",
+      "created_at": "2026-12-22T16:56:58.411834+00:00"
+    }
+  ],
+  "current_by_dataset": {
+    "iris": "v17",
+    "student_score": "v15",
+    "car_price": "v16"
+  }
+}

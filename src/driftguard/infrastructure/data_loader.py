@@ -9,8 +9,8 @@ from datetime import datetime,timezone
 
 import pandas as pd
 
-from driftguard.domain.entities import Dataset
-from driftguard.config.settings import settings
+from src.driftguard.domain.entities import Dataset
+from src.driftguard.config.settings import settings
 
 logger = logging.getLogger(__name__)
 

@@ -16,6 +16,7 @@ from driftguard.application.data_service import DataService
 from driftguard.application.cleaning_service import CleaningService
 from driftguard.application.feature_engineering_service import FeatureEngineeringService
 from driftguard.application.quality_gate import should_accept_new_model
+from driftguard.application.model_artifact_service import save_model_artifact
 from driftguard.config.settings import Settings
 import driftguard.config.settings as settings_module
 from driftguard.domain.entities import DriftReport
@@ -159,9 +160,8 @@ def show_main_dashboard():
             "Dataset", options=available_datasets, index=ds_index
         )
 
-        paths = data_service.get_dataset_paths(selected_task_type, selected_dataset)
-        st.caption(f"Training: `{paths['training_path']}`")
-        st.caption(f"Production: `{paths['production_path']}`")
+        # paths still resolved internally; not shown in UI
+        _ = data_service.get_dataset_paths(selected_task_type, selected_dataset)
 
         default_target = data_service.get_target_column(
             selected_task_type, selected_dataset
@@ -192,8 +192,6 @@ def show_main_dashboard():
         st.divider()
         st.markdown(f"**Task type:** `{selected_task_type}`")
         st.markdown(f"**Selected dataset:** `{selected_dataset}`")
-        st.markdown(f"**Training folder:** `{paths['training_path']}`")
-        st.markdown(f"**Production folder:** `{paths['production_path']}`")
         st.markdown(f"**Target:** `{new_target}`")
 
         st.divider()
@@ -243,16 +241,17 @@ def show_main_dashboard():
 
     drift_detected = bool(latest and latest.get("drift_detected"))
 
-    current_model = ModelRegistry().get_current()
+    current_model = ModelRegistry().get_current(dataset=cfg.get("selected_dataset"))
     if current_model:
         st.info(
             f"Current model: **{current_model['version_id']}** | "
             f"dataset=`{current_model.get('dataset')}` | "
+            f"task=`{current_model.get('task_type')}` | "
             f"source=`{current_model.get('source')}` | "
             f"created=`{str(current_model.get('created_at', ''))[:19]}`"
         )
     else:
-        st.caption("No registered model version yet.")
+        st.caption("No registered model version yet for this dataset.")
 
     st.subheader("Current Status")
     if latest is None:
@@ -349,11 +348,22 @@ def show_main_dashboard():
                             )
                             st.stop()
 
-                        # Keep string labels (Iris species). Do NOT force int.
+                        task_type = data_service.get_selected_task_type()
                         current = current.dropna(subset=[target_col]).copy()
-                        current[target_col] = current[target_col].astype(str).str.strip()
-                        current = current[current[target_col] != ""]
-                        current = current[current[target_col].str.lower() != "nan"]
+
+                        if task_type == "regression":
+                            current[target_col] = pd.to_numeric(
+                                current[target_col], errors="coerce"
+                            )
+                            current = current.dropna(subset=[target_col])
+                        else:
+                            current[target_col] = (
+                                current[target_col].astype(str).str.strip()
+                            )
+                            current = current[current[target_col] != ""]
+                            current = current[
+                                current[target_col].str.lower() != "nan"
+                            ]
 
                         if len(current) == 0:
                             st.error(
@@ -362,10 +372,18 @@ def show_main_dashboard():
                             )
                             st.stop()
 
-                        st.info(
-                            f"Rows for retrain: {len(current)} | target=`{target_col}` | "
-                            f"classes={sorted(current[target_col].unique().tolist())}"
-                        )
+                        if task_type == "regression":
+                            st.info(
+                                f"Rows for retrain: {len(current)} | target=`{target_col}` | "
+                                f"task=regression | "
+                                f"y_range=[{current[target_col].min():.3f}, "
+                                f"{current[target_col].max():.3f}]"
+                            )
+                        else:
+                            st.info(
+                                f"Rows for retrain: {len(current)} | target=`{target_col}` | "
+                                f"classes={sorted(current[target_col].unique().tolist())}"
+                            )
 
                         report = DriftReport(
                             drift_detected=latest.get("drift_detected"),
@@ -380,6 +398,7 @@ def show_main_dashboard():
                             current_data=current,
                             report=report,
                             target_column=target_col,
+                            task_type=task_type,
                         )
 
                         decision_store.save_decision(
@@ -389,11 +408,15 @@ def show_main_dashboard():
                         )
 
                         if not retrain_result.new_metrics:
-                            st.error("Retraining failed before a new model could be accepted.")
+                            st.error(
+                                "Retraining failed before a new model could be accepted."
+                            )
                             st.error(retrain_result.message)
                         else:
                             registry = ModelRegistry()
-                            current_reg = registry.get_current()
+                            current_reg = registry.get_current(
+                                dataset=cfg["selected_dataset"]
+                            )
                             old_metrics = (
                                 current_reg.get("metrics") if current_reg else None
                             )
@@ -418,9 +441,8 @@ def show_main_dashboard():
                                 st.info("No previous model. Treated as first model.")
 
                             if accepted:
-                                new_train_path = (
-                                    data_service.promote_production_to_training()
-                                )
+                                data_service.promote_production_to_training()
+
                                 version = registry.register(
                                     dataset=cfg["selected_dataset"],
                                     source="retrain",
@@ -428,20 +450,50 @@ def show_main_dashboard():
                                     metrics=retrain_result.new_metrics,
                                     drift_score=score,
                                     notes=f"Accepted by quality gate. {reason}",
+                                    task_type=task_type,
                                 )
+                                version_id = version["version_id"]
+
+                                model_obj = retrain_result.model
+                                feature_cols = list(
+                                    getattr(model_obj, "feature_names_in_", [])
+                                )
+                                if not feature_cols:
+                                    feature_cols = [
+                                        c for c in current.columns if c != target_col
+                                    ]
+
+                                art_path = None
+                                try:
+                                    art_path = save_model_artifact(
+                                        model=model_obj,
+                                        dataset=cfg["selected_dataset"],
+                                        version_id=str(version_id),
+                                        task_type=task_type,
+                                        target_column=target_col,
+                                        feature_columns=feature_cols,
+                                        label_encoder=getattr(
+                                            retrainer.trainer, "label_encoder", None
+                                        ),
+                                        metrics=retrain_result.new_metrics,
+                                    )
+                                    registry.update_artifact_path(
+                                        dataset=cfg["selected_dataset"],
+                                        version_id=str(version_id),
+                                        artifact_path=art_path,
+                                    )
+                                except Exception as art_exc:
+                                    st.warning(
+                                        f"Model registered but artifact save failed: {art_exc}"
+                                    )
+
                                 st.success("Retrain accepted.")
                                 st.success(
                                     "Production data promoted to new training baseline."
                                 )
-                                st.success(f"Model registered as {version['version_id']}")
-                                st.info(f"New training file: `{new_train_path}`")
-                                archive_path = (
-                                    Path(cfg["training_datasets_root"])
-                                    / cfg["selected_task_type"]
-                                    / cfg["selected_dataset"]
-                                    / "archive"
-                                )
-                                st.info(f"Archive folder: `{archive_path}`")
+                                st.success(f"Model registered as {version_id}")
+                                if art_path:
+                                    st.info("Model artifact saved successfully.")
                                 st.info("Run Drift Detection again to verify baseline.")
                             else:
                                 st.error("Retrain rejected by quality gate.")
