@@ -22,9 +22,9 @@ monitoring:
 data:
   training_datasets_root: data/training_datasets
   production_datasets_root: data/production_datasets
-  selected_task_type: classification
-  selected_dataset: iris
-  target_column: species
+  selected_task_type: regression
+  selected_dataset: california_housing_subset
+  target_column: price
   exclude_columns: []
   dataset_targets:
     classification:

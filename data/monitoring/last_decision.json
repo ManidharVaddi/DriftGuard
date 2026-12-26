@@ -1,8 +1,6 @@
 {
-  "decision": "retrain",
-  "drift_score": 0.75,
-  "timestamp": "2026-12-22T16:56:58.367993+00:00",
-  "extra": {
-    "mlflow_run_id": "a65f9a454d454501999f15fc916e7781"
-  }
+  "decision": "skip",
+  "drift_score": 0.526680637030718,
+  "timestamp": "2026-12-25T07:18:26.373620+00:00",
+  "extra": {}
 }
